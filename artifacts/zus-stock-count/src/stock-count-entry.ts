@@ -29,3 +29,19 @@ export function splitCount(total: number, bundleSize: number): CountDraft {
     loose: String(total % size),
   };
 }
+
+export function formatCountInHand(
+  total: number | null,
+  bundleSize: number,
+  bundleUnit: string,
+  unit: string,
+): string | null {
+  if (total === null) return null;
+  const formatQuantity = (value: number) =>
+    new Intl.NumberFormat("en", { maximumFractionDigits: 3 }).format(value);
+  if (!Number.isFinite(bundleSize) || bundleSize <= 1) {
+    return `${formatQuantity(total)} ${unit} total`;
+  }
+  const normalized = splitCount(total, bundleSize);
+  return `${formatQuantity(Number(normalized.bundles))} ${bundleUnit || "bundles"} + ${formatQuantity(Number(normalized.loose))} ${unit} (${formatQuantity(total)} ${unit} total)`;
+}

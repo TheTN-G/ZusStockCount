@@ -1,5 +1,6 @@
 import { build } from "esbuild";
 import { spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { rm } from "node:fs/promises";
@@ -14,11 +15,50 @@ if (!process.env.API_TEST_DATABASE_URL) {
   process.exit(2);
 }
 
+async function verifyPostgresMajor() {
+  const expectedMajor = process.env.API_TEST_POSTGRES_MAJOR;
+  if (!expectedMajor) return;
+  if (!/^\d+$/.test(expectedMajor)) {
+    throw new Error("API_TEST_POSTGRES_MAJOR must be a PostgreSQL major version number.");
+  }
+
+  const requireFromDbPackage = createRequire(
+    path.resolve(artifactDir, "../../../lib/db/package.json"),
+  );
+  const { Client } = requireFromDbPackage("pg");
+  const client = new Client({
+    connectionString: process.env.API_TEST_DATABASE_URL,
+  });
+
+  try {
+    await client.connect();
+    const { rows } = await client.query("SHOW server_version_num");
+    const actualMajor = String(Math.floor(Number(rows[0]?.server_version_num) / 10_000));
+    if (actualMajor !== expectedMajor) {
+      throw new Error(
+        `Expected PostgreSQL ${expectedMajor}, but API_TEST_DATABASE_URL connected to PostgreSQL ${actualMajor}.`,
+      );
+    }
+    console.log(`Verified PostgreSQL ${actualMajor} integration-test database.`);
+  } finally {
+    await client.end();
+  }
+}
+
 try {
+  await verifyPostgresMajor();
   await rm(outputDir, { recursive: true, force: true });
   await build({
-    entryPoints: [path.resolve(artifactDir, "storeroom-isolation.test.ts")],
-    outfile: path.join(outputDir, "storeroom-isolation.test.mjs"),
+    entryPoints: {
+      "storeroom-isolation.test": path.resolve(
+        artifactDir,
+        "storeroom-isolation.test.ts",
+      ),
+      "po-issue-server": path.resolve(artifactDir, "po-issue-server.ts"),
+    },
+    outdir: outputDir,
+    entryNames: "[name]",
+    outExtension: { ".js": ".mjs" },
     bundle: true,
     platform: "node",
     format: "esm",
@@ -42,12 +82,15 @@ globalThis.require = __bannerCrReq(import.meta.url);`,
     ],
   });
 
+  const testEnv = { ...process.env, NODE_ENV: "test" };
+  delete testEnv.DATABASE_URL;
+
   const result = spawnSync(
     process.execPath,
     ["--test", path.join(outputDir, "storeroom-isolation.test.mjs")],
     {
       stdio: "inherit",
-      env: { ...process.env, NODE_ENV: "test" },
+      env: testEnv,
     },
   );
   if (result.error) throw result.error;

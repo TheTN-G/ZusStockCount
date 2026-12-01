@@ -97,7 +97,8 @@
 
 @media print {
   @page {
-    margin: 14mm;
+    size: A4 portrait;
+    margin: 10mm;
   }
 
   html:has(body.print-mode),
@@ -132,10 +133,96 @@
     color: #111 !important;
   }
 
+  body.print-mode [data-print-target="true"].stock-count-print-report {
+    box-sizing: border-box !important;
+    padding: 0 !important;
+    font-size: 9pt !important;
+    line-height: 1.3 !important;
+  }
+
+  body.print-mode [data-print-target="true"].stock-count-print-report h1 {
+    margin-top: 8pt !important;
+    font-size: 21pt !important;
+    line-height: 1.15 !important;
+  }
+
+  body.print-mode [data-print-target="true"].stock-count-print-report h2 {
+    font-size: 12pt !important;
+    line-height: 1.2 !important;
+  }
+
+  body.print-mode [data-print-target="true"].stock-count-print-report .mt-8 {
+    margin-top: 14pt !important;
+  }
+
+  body.print-mode [data-print-target="true"].stock-count-print-report .mt-7 {
+    margin-top: 12pt !important;
+  }
+
+  body.print-mode [data-print-target="true"].stock-count-print-report .mt-6 {
+    margin-top: 10pt !important;
+  }
+
+  body.print-mode [data-print-target="true"].stock-count-print-report .mt-5 {
+    margin-top: 8pt !important;
+  }
+
   body.print-mode [data-print-target="true"] table {
     width: 100%;
     border-collapse: collapse;
     page-break-inside: auto;
+  }
+
+  body.print-mode [data-print-target="true"].stock-count-print-report [data-print-table] {
+    table-layout: fixed;
+    font-size: 8.5pt !important;
+  }
+
+  body.print-mode [data-print-target="true"].stock-count-print-report [data-print-table] th,
+  body.print-mode [data-print-target="true"].stock-count-print-report [data-print-table] td {
+    padding: 4pt 3pt !important;
+    line-height: 1.25 !important;
+    overflow-wrap: anywhere;
+  }
+
+  body.print-mode [data-print-target="true"].stock-count-print-report [data-print-table="count-totals"] th,
+  body.print-mode [data-print-target="true"].stock-count-print-report [data-print-table="count-totals"] td {
+    width: 25%;
+  }
+
+  body.print-mode [data-print-target="true"].stock-count-print-report [data-print-table="count-lines"] th:nth-child(1),
+  body.print-mode [data-print-target="true"].stock-count-print-report [data-print-table="count-lines"] td:nth-child(1) {
+    width: 31%;
+  }
+
+  body.print-mode [data-print-target="true"].stock-count-print-report [data-print-table="count-lines"] th:nth-child(2),
+  body.print-mode [data-print-target="true"].stock-count-print-report [data-print-table="count-lines"] td:nth-child(2) {
+    width: 19%;
+  }
+
+  body.print-mode [data-print-target="true"].stock-count-print-report [data-print-table="count-lines"] th:nth-child(n+3),
+  body.print-mode [data-print-target="true"].stock-count-print-report [data-print-table="count-lines"] td:nth-child(n+3) {
+    width: 16.66%;
+  }
+
+  body.print-mode [data-print-target="true"].stock-count-print-report [data-print-table="movements"] th:nth-child(1),
+  body.print-mode [data-print-target="true"].stock-count-print-report [data-print-table="movements"] td:nth-child(1) {
+    width: 22%;
+  }
+
+  body.print-mode [data-print-target="true"].stock-count-print-report [data-print-table="movements"] th:nth-child(2),
+  body.print-mode [data-print-target="true"].stock-count-print-report [data-print-table="movements"] td:nth-child(2) {
+    width: 16%;
+  }
+
+  body.print-mode [data-print-target="true"].stock-count-print-report [data-print-table="movements"] th:nth-child(3),
+  body.print-mode [data-print-target="true"].stock-count-print-report [data-print-table="movements"] td:nth-child(3) {
+    width: 40%;
+  }
+
+  body.print-mode [data-print-target="true"].stock-count-print-report [data-print-table="movements"] th:nth-child(4),
+  body.print-mode [data-print-target="true"].stock-count-print-report [data-print-table="movements"] td:nth-child(4) {
+    width: 22%;
   }
 
   body.print-mode [data-print-target="true"] thead {
@@ -160,6 +247,13 @@
   body.print-mode [data-print-target="true"] h2 {
     break-after: avoid;
     page-break-after: avoid;
+  }
+
+  body.print-mode [data-print-target="true"].stock-count-print-report > header,
+  body.print-mode [data-print-target="true"].stock-count-print-report [aria-label="Count totals by base unit"],
+  body.print-mode [data-print-target="true"].stock-count-print-report [aria-label="Stock movement summary"] {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 
   body.print-mode .no-print {

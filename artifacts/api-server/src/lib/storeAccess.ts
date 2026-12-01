@@ -93,6 +93,12 @@ export function staffMayAccessRequest(
   method: string,
   permissions: unknown,
 ): boolean {
+  if (
+    method.toUpperCase() !== "GET" &&
+    /^\/purchase-orders\/\d+\/(issue|decision|review|approve|cancel)$/.test(path)
+  ) {
+    return false;
+  }
   const module = accessModuleForRequest(path, method);
   if (!module || method.toUpperCase() === "DELETE") return false;
   const access = effectiveStoreAccess("staff", permissions);
@@ -119,6 +125,13 @@ export function accessDenialForRequest(
   path: string,
   method: string,
 ): string | null {
+  if (
+    !["owner", "admin", "supervisor"].includes(role) &&
+    method.toUpperCase() !== "GET" &&
+    /^\/purchase-orders\/\d+\/(issue|decision|review|approve|cancel)$/.test(path)
+  ) {
+    return "Only an owner, manager, or supervisor can issue or manage purchase orders.";
+  }
   const module = accessModuleForRequest(path, method);
   if (!module || role === "owner" || role === "admin" || role === "supervisor") {
     return null;

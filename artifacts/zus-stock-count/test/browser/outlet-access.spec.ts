@@ -180,24 +180,36 @@ const allStaffSections = {
   stockCount: 'none',
 } as const;
 
-function staffUser(access: Record<string, string>) {
-  const outlet = {
+const staffOutlets = [
+  {
     id: 31,
-    name: 'Staff Outlet',
+    name: 'Staff Outlet One',
     role: 'staff',
     contactEmail: null,
     contactPhone: null,
     businessAddress: null,
-  };
+  },
+  {
+    id: 42,
+    name: 'Staff Outlet Two',
+    role: 'staff',
+    contactEmail: null,
+    contactPhone: null,
+    businessAddress: null,
+  },
+];
+
+function staffUser(access: Record<string, string>, activeOutletId = 31) {
+  const activeOutlet = staffOutlets.find((outlet) => outlet.id === activeOutletId) ?? staffOutlets[0];
   return {
     id: 'staff-user',
     name: 'Outlet Staff',
     email: 'staff@example.com',
     role: 'staff',
-    storeName: outlet.name,
-    activeStoreroomId: outlet.id,
-    storerooms: [{ id: outlet.id, name: outlet.name, role: 'staff' }],
-    activeOutletId: outlet.id,
+    storeName: activeOutlet.name,
+    activeStoreroomId: activeOutletId,
+    storerooms: staffOutlets.map((outlet) => ({ id: outlet.id, name: outlet.name, role: 'staff' })),
+    activeOutletId,
     workspace: {
       id: 9,
       name: 'Staff Workspace',
@@ -207,7 +219,7 @@ function staffUser(access: Record<string, string>) {
       setupComplete: true,
       isOwner: false,
     },
-    outlets: [outlet],
+    outlets: staffOutlets,
     access,
   };
 }
@@ -224,6 +236,37 @@ async function mockStaffApi(page: Page, access: Record<string, string>) {
     else if (path === '/api/healthz') body = { status: 'ok' };
     else if (path === '/api/stock-counts' || path === '/api/products' ||
       path === '/api/product-categories' || path === '/api/stock-sections') body = [];
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(body),
+    });
+  });
+  return requests;
+}
+
+async function mockMultiOutletStaffApi(
+  page: Page,
+  accessByOutlet: Record<number, Record<string, string>>,
+) {
+  const requests: Array<{ method: string; path: string; outletId?: string }> = [];
+  await page.route('**/api/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const method = request.method();
+    const outletId = request.headers()['x-outlet-id'];
+    requests.push({ method, path, outletId });
+
+    let body: unknown = {};
+    if (path === '/api/me') {
+      const activeOutletId = Number(outletId) || 31;
+      body = staffUser(accessByOutlet[activeOutletId] ?? allStaffSections, activeOutletId);
+    } else if (path === '/api/healthz') {
+      body = { status: 'ok' };
+    } else if (path === '/api/stock-counts' || path === '/api/products' ||
+      path === '/api/product-categories' || path === '/api/stock-sections') {
+      body = [];
+    }
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -257,4 +300,40 @@ test('staff with view-only count access cannot start a count from the page', asy
   expect(requests.filter((request) =>
     request.method === 'POST' && request.path === '/api/stock-counts',
   )).toHaveLength(0);
+});
+
+test('staff section access and API outlet context update when switching outlets', async ({ page }) => {
+  const requests = await mockMultiOutletStaffApi(page, {
+    31: {
+      ...allStaffSections,
+      products: 'view',
+      stockCount: 'view',
+    },
+    42: {
+      ...allStaffSections,
+      stockCount: 'view',
+    },
+  });
+
+  await page.goto('/products');
+  await expect(page.getByRole('heading', { name: 'Products' })).toBeVisible();
+  await expect(page.getByTestId('link-nav-products')).toBeVisible();
+
+  const requestCountBeforeSwitch = requests.length;
+  await page.getByTestId('select-active-outlet').selectOption('42');
+  await expect(page.getByTestId('select-active-outlet')).toHaveValue('42');
+  await expect.poll(() => requests.slice(requestCountBeforeSwitch).some((request) =>
+    request.path === '/api/me' && request.outletId === '42',
+  )).toBe(true);
+  await expect(page.getByRole('alert')).toContainText('This section is not available');
+  await expect(page.getByTestId('link-nav-products')).toHaveCount(0);
+
+  await page.goto('/products');
+  await expect(page.getByRole('alert')).toContainText('This section is not available');
+
+  await page.goto('/counts');
+  await expect(page.getByRole('heading', { name: 'Stock counts' })).toBeVisible();
+  await expect.poll(() => requests.some((request) =>
+    request.path === '/api/stock-counts' && request.outletId === '42',
+  )).toBe(true);
 });

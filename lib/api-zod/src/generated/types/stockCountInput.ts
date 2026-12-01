@@ -13,4 +13,8 @@ export interface StockCountInput {
   sectionId?: number;
   category?: ProductCategory;
   productId?: number;
+  /** @pattern ^\d{4}-\d{2}-\d{2}$ */
+  countDate?: string;
+  /** @maxLength 1000 */
+  notes?: string;
 }

@@ -18,6 +18,7 @@ export interface DeliveryLineInput {
   tempC?: number | null;
   /** @nullable */
   expiryDate?: Date | null;
+  expiryLater?: boolean;
   /** @nullable */
   sectionId?: number | null;
 }

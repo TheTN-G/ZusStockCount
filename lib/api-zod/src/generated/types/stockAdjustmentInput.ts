@@ -8,6 +8,8 @@
 
 export interface StockAdjustmentInput {
   productId: number;
+  /** @minimum 1 */
+  batchId?: number;
   sectionId?: number;
   quantityDelta: number;
   /** @minLength 1 */

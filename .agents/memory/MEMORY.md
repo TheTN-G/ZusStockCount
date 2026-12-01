@@ -1,0 +1,8 @@
+- [ZUS Stock Count scope](product-scope.md) — Use SOPBox's non-AI workflows as the baseline, retaining ZUS outlet and stock features.
+- [Clerk SDK compatibility](clerk-sdk-compat.md) — Clerk examples can lag; inspect installed exports and verify the production bundle after SDK changes.
+- [API integration test runner](api-test-runner.md) — Preserve ESM/CommonJS dependency handling when bundling PostgreSQL-backed integration tests.
+- [ZUS Stock Count colors](visual-style.md) — Use deep navy blue with off-white/cream surfaces and warm tan accents; retain semantic status colors.
+- [Workspace and outlet isolation](storeroom-isolation.md) — Each owner workspace can hold multiple outlets with separate stock and teams.
+- [GitHub merge gate](github-merge-gate.md) — Keep the default branch protected and require the API workspace and outlet check before merging.
+- [Replit and GitHub branch drift](github-branch-drift.md) — Local workspace code can differ from GitHub; make PR edits against the remote branch, not whole local files.
+- [Team-account sign-in transition](team-account-auth.md) — Preserve existing Clerk identities and data while new and migrated teams use username/password.

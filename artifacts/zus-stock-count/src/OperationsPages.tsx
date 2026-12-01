@@ -11,12 +11,13 @@ import {
   useGetPurchaseOrderHistoryExport, useListProducts, useListPurchaseOrders, useListStockBatches, useListStockCounts, useListStockSections,
   useListSuppliers, useRequestStockCountWorkbookUploadUrl, useSubmitStockCount, useUpdatePurchaseOrderDraft,
 } from '@workspace/api-client-react';
-import type { Delivery, Product, PurchaseOrder, PurchaseOrderHistoryEntry, StockCountInputScope, StockCountLine } from '@workspace/api-client-react';
+import type { Delivery, Product, PurchaseOrder, PurchaseOrderHistoryEntry, StockCountLine } from '@workspace/api-client-react';
 import { ArrowRight, Check, CheckCircle2, ChevronDown, ChevronRight, ClipboardCheck, Clock3, Download, Package, Plus, Printer, RefreshCw, Search, Truck, Upload, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { SearchableSelect } from './components/SearchableSelect';
-import { countTotal, hasCountInput, splitCount, type CountDraft } from './stock-count-entry';
-import { parseStockCountWorkbook, STOCKTAKE_HEADERS, type WorkbookCountImport } from './stock-count-workbook';
+import { countTotal, formatCountInHand, hasCountInput, splitCount, type CountDraft } from './stock-count-entry';
+import { preferredPurchaseOrderUnitType } from './purchase-order-units';
+import { groupCountTemplateLines, parseStockCountWorkbook, STOCKTAKE_HEADERS, type WorkbookCountImport } from './stock-count-workbook';
 import {
   STOCKTAKE_GUIDE_SHEET,
   STOCKTAKE_MANIFEST_MARKER,
@@ -149,30 +150,53 @@ function OrderEditor({ order, close, onSaved }: { order?: PurchaseOrder; close: 
     const cleanLines = lines.filter(line => line.productId && Number(line.quantity) > 0).map(line => ({ productId: Number(line.productId), quantity: Number(line.quantity), unitType: line.unitType }));
     if (!cleanLines.length) { toast.error('Add at least one product and quantity.'); return; }
     const data = { supplierId: supplierId ? Number(supplierId) : null, expectedDeliveryDate: date || null, note: note.trim() || null, lines: cleanLines };
-    const success = () => { toast.success(order ? 'Purchase-order request updated' : 'Purchase-order request sent for approval'); refreshOrders(qc); onSaved(); close(); };
-    if (order) update.mutate({ orderId: order.id, data }, { onSuccess: success, onError: () => toast.error('Could not save purchase-order request') });
-    else create.mutate({ data: { ...data, note: data.note || undefined } }, { onSuccess: success, onError: () => toast.error('Could not submit purchase-order request') });
+    const success = () => { toast.success('Purchase-order draft saved'); refreshOrders(qc); onSaved(); close(); };
+    if (order) update.mutate({ orderId: order.id, data }, { onSuccess: success, onError: () => toast.error('Could not save purchase-order draft') });
+    else create.mutate({ data: { ...data, note: data.note || undefined } }, { onSuccess: success, onError: () => toast.error('Could not save purchase-order draft') });
   }
   const busy = create.isPending || update.isPending;
   return <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#0b1649]/45 p-0 backdrop-blur-sm sm:items-center sm:p-5" onMouseDown={e => { if (e.target === e.currentTarget) close(); }}><section className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-t-2xl border border-border bg-card p-5 shadow-2xl sm:rounded-2xl sm:p-7">
     <div className="mb-5 flex justify-between"><div><h2 className="zus-title text-2xl font-bold">{order ? 'Edit purchase-order request' : 'New purchase-order request'}</h2><p className="mt-1 text-xs text-muted-foreground">{order ? 'Update the supplier, delivery date, products or quantities before approval.' : 'The owner or manager will review this request before it becomes an issued order.'}</p></div><button className="btn btn-ghost p-2" onClick={close} aria-label="Close"><X size={18}/></button></div>
     <form onSubmit={submit} className="space-y-4" data-testid="form-purchase-order">
       <div className="grid gap-3 sm:grid-cols-2"><label className="text-xs font-bold">Supplier<SearchableSelect data-testid="select-order-supplier" className="mt-1.5" value={supplierId} onChange={e => setSupplierId(e.target.value)}><option value="">Choose supplier before issue</option>{(suppliersQuery.data || []).filter(s => s.active || s.id === order?.supplierId).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</SearchableSelect></label><label className="text-xs font-bold">Expected delivery<input data-testid="input-order-expected-delivery" className="field mt-1.5" type="date" value={date} onChange={e => setDate(e.target.value)}/></label></div>
-      <div className="space-y-2">{lines.map((line, i) => <div key={i} className="grid gap-2 rounded-xl border border-border p-3 sm:grid-cols-[minmax(0,1fr)_100px_130px_36px]">
-        <SearchableSelect data-testid={`select-order-product-${i}`} required value={line.productId} onChange={e => { setLine(i, 'productId', e.target.value); const p = products.find(item => String(item.id) === e.target.value); if (p) setLine(i, 'unitType', 'unit'); }}><option value="">Choose product</option>{products.map(p => <option key={p.id} value={p.id}>{p.name} · {p.unit}/{p.bundleUnit}</option>)}</SearchableSelect>
-        <input data-testid={`input-order-quantity-${i}`} className="field" type="number" min=".01" step=".01" required value={line.quantity} aria-label="Quantity" onChange={e => setLine(i, 'quantity', e.target.value)}/>
-        <select data-testid={`select-order-unit-${i}`} className="field" value={line.unitType} onChange={e => setLine(i, 'unitType', e.target.value)}><option value="unit">{products.find(p => String(p.id) === line.productId)?.unit || 'Base unit'}</option><option value="bundle">{products.find(p => String(p.id) === line.productId)?.bundleUnit || 'Bundle unit'}</option></select>
-        <button type="button" className="btn btn-ghost p-2" disabled={lines.length === 1} aria-label="Remove line" onClick={() => setLines(old => old.filter((_, j) => j !== i))}><X size={16}/></button>
-      </div>)}</div>
+      <div className="space-y-2">{lines.map((line, i) => {
+        const selectedProduct = products.find(product => String(product.id) === line.productId);
+        const hasBundle = Boolean(selectedProduct?.bundleUnit.trim() && selectedProduct.bundleSize > 1);
+        return <div key={i} className="grid gap-2 rounded-xl border border-border p-3 sm:grid-cols-[minmax(0,1fr)_100px_130px_36px]">
+          <SearchableSelect data-testid={`select-order-product-${i}`} required value={line.productId} onChange={event => {
+            const product = products.find(item => String(item.id) === event.target.value);
+            setLines(current => current.map((draft, index) => index === i
+              ? { ...draft, productId: event.target.value, unitType: preferredPurchaseOrderUnitType(product) }
+              : draft));
+          }}>
+            <option value="">Choose product</option>
+            {products.map(product => {
+              const productHasBundle = Boolean(product.bundleUnit.trim() && product.bundleSize > 1);
+              return <option key={product.id} value={product.id}>
+                {product.name} · {productHasBundle
+                  ? `${product.bundleUnit} (${product.bundleSize} ${product.unit})`
+                  : product.unit}
+              </option>;
+            })}
+          </SearchableSelect>
+          <input data-testid={`input-order-quantity-${i}`} className="field" type="number" min=".01" step=".01" required value={line.quantity} aria-label="Quantity" onChange={event => setLine(i, 'quantity', event.target.value)}/>
+          <select data-testid={`select-order-unit-${i}`} className="field" value={line.unitType} onChange={event => setLine(i, 'unitType', event.target.value)}>
+            {hasBundle && <option value="bundle">{selectedProduct?.bundleUnit}</option>}
+            <option value="unit">{selectedProduct?.unit || 'Base unit'}</option>
+          </select>
+          <button type="button" className="btn btn-ghost p-2" disabled={lines.length === 1} aria-label="Remove line" onClick={() => setLines(old => old.filter((_, j) => j !== i))}><X size={16}/></button>
+        </div>;
+      })}</div>
       <button type="button" data-testid="button-add-order-line" onClick={() => setLines(old => [...old, { productId: '', quantity: '1', unitType: 'unit' }])} className="btn btn-soft text-xs"><Plus size={14}/> Add product</button>
       <label className="block text-xs font-bold">Order note<textarea className="field mt-1.5 min-h-16" value={note} onChange={e => setNote(e.target.value)}/></label>
-      <div className="flex justify-end gap-2"><button type="button" className="btn btn-soft" onClick={close}>Cancel</button><button data-testid="button-save-purchase-order-draft" disabled={busy || productsQuery.isLoading} className="btn btn-primary">{busy ? 'Saving…' : order ? 'Save changes' : 'Submit for approval'}</button></div>
+      <div className="flex justify-end gap-2"><button type="button" className="btn btn-soft" onClick={close}>Cancel</button><button data-testid="button-save-purchase-order-draft" disabled={busy || productsQuery.isLoading} className="btn btn-primary">{busy ? 'Saving…' : 'Save draft'}</button></div>
     </form>
   </section></div>;
 }
 
 export function OrdersPage() {
   const qc = useQueryClient();
+  const currentUser = useGetCurrentUser({ query: { queryKey: getGetCurrentUserQueryKey() } });
   const query = useListPurchaseOrders({}, { query: { queryKey: getListPurchaseOrdersQueryKey({}) } });
   const [exportStartDate, setExportStartDate] = useState('');
   const [exportEndDate, setExportEndDate] = useState('');
@@ -189,6 +213,8 @@ export function OrdersPage() {
   const cancel = useCancelPurchaseOrder();
   const [editor, setEditor] = useState<{ open: boolean; order?: PurchaseOrder }>({ open: false });
   const rows = query.data || [];
+  const canIssueOrders = ['owner', 'admin', 'supervisor'].includes(currentUser.data?.role || '');
+  const canCreateDrafts = canIssueOrders || currentUser.data?.access.purchaseOrders === 'edit';
   async function exportHistory() {
     try {
       const result = await historyExport.refetch();
@@ -220,7 +246,7 @@ export function OrdersPage() {
       toast.error('Could not export purchase-order history');
     }
   }
-  return <><Heading title="Purchase orders" detail="Staff requests are reviewed by an owner or manager before they are issued." action={<div className="flex flex-wrap gap-2"><button type="button" className="btn btn-soft" disabled={historyExport.isFetching || !exportFiltersValid} onClick={() => void exportHistory()}><Download size={15}/>{historyExport.isFetching ? 'Preparing export…' : 'Export history CSV'}</button><button className="btn btn-soft" disabled={lowDrafts.isPending} onClick={() => lowDrafts.mutate(undefined, { onSuccess: result => { refreshOrders(qc); toast.success(`${result.length} low-stock draft${result.length === 1 ? '' : 's'} created`); }, onError: () => toast.error('Could not create low-stock drafts') })}><RefreshCw size={15}/>{lowDrafts.isPending ? 'Preparing…' : 'Create low-stock drafts'}</button><button className="btn btn-primary" onClick={() => setEditor({ open: true })}><Plus size={15}/> New purchase order</button></div>}/>
+  return <><Heading title="Purchase orders" detail="Staff can create and edit drafts. Owners, managers, and supervisors issue orders." action={<div className="flex flex-wrap gap-2"><button type="button" className="btn btn-soft" disabled={historyExport.isFetching || !exportFiltersValid} onClick={() => void exportHistory()}><Download size={15}/>{historyExport.isFetching ? 'Preparing export…' : 'Export history CSV'}</button>{canCreateDrafts && <button className="btn btn-soft" disabled={lowDrafts.isPending} onClick={() => lowDrafts.mutate(undefined, { onSuccess: result => { refreshOrders(qc); toast.success(`${result.length} low-stock draft${result.length === 1 ? '' : 's'} created`); }, onError: () => toast.error('Could not create low-stock drafts') })}><RefreshCw size={15}/>{lowDrafts.isPending ? 'Preparing…' : 'Create low-stock drafts'}</button>}{canCreateDrafts && <button className="btn btn-primary" onClick={() => setEditor({ open: true })}><Plus size={15}/> New purchase order</button>}</div>}/>
     <section className="panel mb-4 p-4" aria-label="Purchase-order history export filters">
       <div className="grid gap-3 sm:grid-cols-3">
         <label className="text-xs font-bold">Start date<input aria-label="Export start date" className="field mt-1.5" type="date" value={exportStartDate} max={exportEndDate || undefined} onChange={event => setExportStartDate(event.target.value)}/></label>
@@ -232,7 +258,7 @@ export function OrdersPage() {
     <div className="mb-4 grid gap-3 sm:grid-cols-3">{[['Waiting approval', rows.filter(o => o.status === 'pending').length], ['Issued', rows.filter(o => o.status === 'issued' || o.status === 'partially_received' || o.status === 'approved').length], ['Linked deliveries', (deliveries.data || []).filter(d => d.purchaseOrderId).length]].map(([label, value]) => <div key={String(label)} className="panel p-4"><div className="mono text-2xl">{value}</div><div className="mt-1 text-[10px] text-muted-foreground">{label}</div></div>)}</div>
     {query.data && <OrderFollowUp orders={rows} deliveries={deliveries.data || []} deliveriesLoading={deliveries.isLoading} deliveriesError={deliveries.isError}/>}
     <div className="space-y-3">{query.isLoading ? <div className="panel p-6"><div className="skeleton h-5 w-1/3"/><div className="skeleton mt-4 h-16 w-full"/></div> : query.isError ? <div className="panel p-6 text-center"><p className="text-sm font-bold">Orders did not load</p><button className="btn btn-soft mt-3" onClick={() => void query.refetch()}>Retry</button></div> : rows.length === 0 ? <div className="panel"><PanelEmpty title="No purchase orders yet" detail="Create an editable draft, or prepare drafts from uncovered low-stock needs."/></div> : rows.map(order => <article key={order.id} id={`purchase-order-${order.id}`} className="panel scroll-mt-4 overflow-hidden">
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-5 py-4"><div><div className="flex flex-wrap items-center gap-2 text-sm font-extrabold"><ShoppingBagIcon/> {order.orderNumber || `${order.status === 'pending' ? 'Request' : 'Draft'} · ${String(order.id).padStart(4, '0')}`}<span className={`rounded-full px-2.5 py-1 text-[10px] ${order.status === 'issued' || order.status === 'approved' ? 'bg-[#e5f0e9] text-[#28644b]' : order.status === 'draft' || order.status === 'pending' ? 'bg-[#f8eed6] text-[#875b15]' : 'bg-muted text-muted-foreground'}`}>{titleCase(order.status)}</span></div><div className="mt-1 text-[11px] text-muted-foreground">{order.supplierName || 'Supplier not selected'} · expected {dateText(order.expectedDeliveryDate)}</div></div><div className="no-print flex flex-wrap gap-2">{order.orderNumber ? <button className="btn btn-soft text-xs" title={`Print or save as ${order.orderNumber}.pdf`} onClick={(event) => printNamedDocument(event.currentTarget.closest('article')?.querySelector<HTMLElement>('[data-print-document="purchase-order"]') ?? null, purchaseOrderDocumentName(order.orderNumber!))}><Printer size={14}/> Print / Save PDF</button> : <button className="btn btn-soft text-xs" disabled title="Issue or approve the order to assign its official purchase-order number before printing."><Printer size={14}/> Print after issue</button>}{order.status === 'draft' && <><button className="btn btn-soft text-xs" onClick={() => setEditor({ open: true, order })}>Edit draft</button><button className="btn btn-primary text-xs" disabled={!order.supplierId || issue.isPending} title={!order.supplierId ? 'Select a supplier before issue' : undefined} onClick={() => issue.mutate({ orderId: order.id }, { onSuccess: issued => { refreshOrders(qc); toast.success(`Issued ${issued.orderNumber || 'purchase order'}`); }, onError: () => toast.error('Could not issue order') })}><Check size={14}/> Issue order</button></>}{['draft','issued','partially_received'].includes(order.status) && <button className="btn btn-ghost text-xs text-[#98483e]" disabled={cancel.isPending} onClick={() => { if (!window.confirm(`Cancel ${order.orderNumber || 'this purchase order'}?`)) return; cancel.mutate({ orderId: order.id }, { onSuccess: () => { refreshOrders(qc); toast.success('Purchase order cancelled'); }, onError: () => toast.error('Could not cancel order') }); }}>Cancel order</button>}</div></div>
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-5 py-4"><div><div className="flex flex-wrap items-center gap-2 text-sm font-extrabold"><ShoppingBagIcon/> {order.orderNumber || `${order.status === 'pending' ? 'Request' : 'Draft'} · ${String(order.id).padStart(4, '0')}`}<span className={`rounded-full px-2.5 py-1 text-[10px] ${order.status === 'issued' || order.status === 'approved' ? 'bg-[#e5f0e9] text-[#28644b]' : order.status === 'draft' || order.status === 'pending' ? 'bg-[#f8eed6] text-[#875b15]' : 'bg-muted text-muted-foreground'}`}>{titleCase(order.status)}</span></div><div className="mt-1 text-[11px] text-muted-foreground">{order.supplierName || 'Supplier not selected'} · expected {dateText(order.expectedDeliveryDate)}</div></div><div className="no-print flex flex-wrap gap-2">{order.orderNumber ? <button className="btn btn-soft text-xs" title={`Print or save as ${order.orderNumber}.pdf`} onClick={(event) => printNamedDocument(event.currentTarget.closest('article')?.querySelector<HTMLElement>('[data-print-document="purchase-order"]') ?? null, purchaseOrderDocumentName(order.orderNumber!))}><Printer size={14}/> Print / Save PDF</button> : <button className="btn btn-soft text-xs" disabled title="Issue or approve the order to assign its official purchase-order number before printing."><Printer size={14}/> Print after issue</button>}{order.status === 'draft' && (canIssueOrders || order.requestedBy === currentUser.data?.name) && <button className="btn btn-soft text-xs" onClick={() => setEditor({ open: true, order })}>Edit draft</button>}{order.status === 'draft' && canIssueOrders && <button className="btn btn-primary text-xs" disabled={!order.supplierId || issue.isPending} title={!order.supplierId ? 'Select a supplier before issue' : undefined} onClick={() => issue.mutate({ orderId: order.id }, { onSuccess: issued => { refreshOrders(qc); toast.success(`Issued ${issued.orderNumber || 'purchase order'}`); }, onError: () => toast.error('Could not issue order') })}><Check size={14}/> Issue order</button>}{canIssueOrders && ['draft','issued','partially_received'].includes(order.status) && <button className="btn btn-ghost text-xs text-[#98483e]" disabled={cancel.isPending} onClick={() => { if (!window.confirm(`Cancel ${order.orderNumber || 'this purchase order'}?`)) return; cancel.mutate({ orderId: order.id }, { onSuccess: () => { refreshOrders(qc); toast.success('Purchase order cancelled'); }, onError: () => toast.error('Could not cancel order') }); }}>Cancel order</button>}</div></div>
       <div className="grid gap-2 p-4 sm:grid-cols-2">{order.lines.map(line => <div key={line.productId} className="flex items-center justify-between rounded-lg bg-muted/50 px-3 py-2.5"><span className="text-xs font-bold">{line.productName}</span><span className="mono text-[11px]">{line.receivedQuantity}/{line.quantity} {line.unit}</span></div>)}</div>
       {order.note && <p className="px-5 pb-3 text-xs text-muted-foreground">{order.note}</p>}
       <OrderHistory orderId={order.id}/>
@@ -436,41 +462,54 @@ export function ApprovalsPage() {
   </>;
 }
 
-type ScopeSelection = { scope: StockCountInputScope; category: string; section: string; product: string };
 type WorkbookUploadPreview = Pick<WorkbookCountImport, 'validRows' | 'issues'> & { drafts: Record<string, CountDraft> };
 export function CountsPage() {
   const qc = useQueryClient();
   const [, setLocation] = useLocation();
   const counts = useListStockCounts({ query: { queryKey: getListStockCountsQueryKey() } });
-  const products = useListProducts({ active: true }, { query: { queryKey: getListProductsQueryKey({ active: true }) } });
-  const categories = useListProductCategories({ query: { queryKey: getListProductCategoriesQueryKey() } });
-  const sections = useListStockSections({ query: { queryKey: getListStockSectionsQueryKey() } });
   const create = useCreateStockCount();
-  const [scope, setScope] = useState<ScopeSelection>({ scope: 'all', category: '', section: '', product: '' });
   const [countDate, setCountDate] = useState(() => localDateKey(new Date()));
-  const [notes, setNotes] = useState('');
-  function start(e: FormEvent) {
-    e.preventDefault();
-    const data = { scope: scope.scope, countDate, notes: notes.trim(), ...(scope.scope === 'category' ? { category: scope.category } : {}), ...(scope.scope === 'section' ? { sectionId: Number(scope.section) } : {}), ...(scope.scope === 'product' ? { productId: Number(scope.product) } : {}) };
-    create.mutate({ data }, { onSuccess: c => { toast.success('Count started'); void qc.invalidateQueries({ queryKey: getListStockCountsQueryKey() }); setLocation(`/counts/${c.id}`); }, onError: () => toast.error('Could not start count') });
+  function start() {
+    create.mutate(
+      { data: { scope: 'all', countDate } },
+      {
+        onSuccess: count => {
+          toast.success('Count started');
+          void qc.invalidateQueries({ queryKey: getListStockCountsQueryKey() });
+          setLocation(`/counts/${count.id}`);
+        },
+        onError: error => toast.error(error.message || 'Could not start count'),
+      },
+    );
   }
   const rows = counts.data || [];
   return <>
-    <Heading title="Stock Count" detail="Count each product by storage section. Blank counts stay unchanged; enter 0 only when you counted zero."/>
-    <section className="panel mb-5 p-4 sm:p-5">
-      <div className="mb-4"><h2 className="text-sm font-extrabold">New stocktake</h2><p className="mt-1 text-xs text-muted-foreground">Choose a date and scope. Enter quantities on the next screen; expected stock stays hidden until review.</p></div>
-      <form onSubmit={start} className="space-y-4">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <label className="block text-xs font-bold">Count date<input required type="date" className="field mt-1.5" value={countDate} onChange={event => setCountDate(event.target.value)}/></label>
-          <label className="block text-xs font-bold">Count scope<select className="field mt-1.5" value={scope.scope} onChange={event => setScope({ ...scope, scope: event.target.value as StockCountInputScope })}><option value="all">All products and sections</option><option value="section">Storage section</option><option value="category">Product category</option><option value="product">Single product</option></select></label>
-          {scope.scope === 'section' && <label className="block text-xs font-bold">Storage section<select required className="field mt-1.5" value={scope.section} onChange={event => setScope({ ...scope, section: event.target.value })}><option value="">Choose storage section</option>{(sections.data || []).map(section => <option key={section.id} value={section.id}>{section.name}</option>)}</select></label>}
-          {scope.scope === 'category' && <label className="block text-xs font-bold">Product category<select required className="field mt-1.5" value={scope.category} onChange={event => setScope({ ...scope, category: event.target.value })}><option value="">Choose category</option>{(categories.data || []).map(category => <option key={category.id} value={category.key}>{category.name}</option>)}</select></label>}
-          {scope.scope === 'product' && <label className="block text-xs font-bold">Product<select required className="field mt-1.5" value={scope.product} onChange={event => setScope({ ...scope, product: event.target.value })}><option value="">Choose product</option>{(products.data || []).map(product => <option key={product.id} value={product.id}>{product.name}</option>)}</select></label>}
+    <Heading
+      title="Stock Count"
+      detail="Count by storage area, then search products or categories on the count sheet."
+      action={
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-end">
+          <label className="block text-xs font-bold sm:w-40">
+            Count date
+            <input
+              required
+              type="date"
+              className="field mt-1.5"
+              value={countDate}
+              onChange={event => setCountDate(event.target.value)}
+            />
+          </label>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={create.isPending || !countDate}
+            onClick={start}
+          >
+            <ClipboardCheck size={15}/>{create.isPending ? 'Starting…' : 'Start count'}
+          </button>
         </div>
-        <label className="block text-xs font-bold">Notes <span className="font-normal text-muted-foreground">(optional)</span><textarea maxLength={1000} className="field mt-1.5 min-h-20" placeholder="Reason for the count or any relevant notes" value={notes} onChange={event => setNotes(event.target.value)}/></label>
-        <div className="flex justify-end"><button className="btn btn-primary" disabled={create.isPending || !countDate || (scope.scope === 'section' && !scope.section) || (scope.scope === 'category' && !scope.category) || (scope.scope === 'product' && !scope.product)}><ClipboardCheck size={15}/>{create.isPending ? 'Starting…' : 'Start stocktake'}</button></div>
-      </form>
-    </section>
+      }
+    />
     <section className="panel mt-5 overflow-hidden">
       <div className="border-b border-border px-5 py-4"><b className="text-sm">Stocktake history</b><p className="mt-1 text-[11px] text-muted-foreground">Every saved count, newest first.</p></div>
       {counts.isLoading ? <div className="p-5"><div className="skeleton h-12 w-full"/></div> : counts.isError ? <div className="p-5"><button className="btn btn-soft" onClick={() => void counts.refetch()}>Retry</button></div> : rows.length ? rows.map(c => <Link href={`/counts/${c.id}`} key={c.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 px-5 py-4 last:border-0 hover:bg-muted/40"><div className="flex items-center gap-3"><span className="grid h-9 w-9 place-items-center rounded-xl bg-[#e7ebf6] text-primary"><ClipboardCheck size={17}/></span><div><b className="text-xs">{titleCase(c.scope)} count · #{c.id}</b><p className="mt-1 text-[10px] text-muted-foreground">{c.createdBy} · Count date {dateText(c.countDate)} · {c.lines.length} product-section pairs</p>{c.notes && <p className="mt-1 text-[10px] text-muted-foreground">{c.notes}</p>}{c.workbook && <p className="mt-1 truncate text-[10px] text-muted-foreground">Submitted workbook · {c.workbook.name} · {c.workbook.uploadedBy} · {dateTimeText(c.workbook.submittedAt)}</p>}</div></div><span className="text-xs font-bold">{titleCase(c.status)} <ArrowRight className="ml-1 inline" size={14}/></span></Link>) : <PanelEmpty title="No stocktakes yet" detail="Start a count and record the stock physically on the shelf."/>}
@@ -487,6 +526,12 @@ export function CountDetailPage() {
   const requestWorkbookUploadUrl = useRequestStockCountWorkbookUploadUrl();
   const currentUser = useGetCurrentUser({ query: { queryKey: getGetCurrentUserQueryKey() } });
   const products = useListProducts({ active: true }, { query: { queryKey: getListProductsQueryKey({ active: true }) } });
+  const categoriesQuery = useListProductCategories({ query: { queryKey: getListProductCategoriesQueryKey() } });
+  const productMap = useMemo(() => new Map((products.data || []).map(p => [p.id, p])), [products.data]);
+  const categoryMap = useMemo(
+    () => new Map((categoriesQuery.data || []).map(category => [category.key, category.name])),
+    [categoriesQuery.data],
+  );
   const sections = useListStockSections({ query: { queryKey: getListStockSectionsQueryKey() } });
   const batches = useListStockBatches({}, { query: { queryKey: getListStockBatchesQueryKey({}) } });
   const [counts, setCounts] = useState<Record<string, CountDraft>>({});
@@ -500,7 +545,6 @@ export function CountDetailPage() {
   const [activeOutletId, setActiveOutletId] = useState<number | null>(null);
   const [countNotes, setCountNotes] = useState('');
   const notesInitializedCountId = useRef<number | null>(null);
-  const groupBy = 'section' as const;
   const [search, setSearch] = useState('');
   const [storageFilter, setStorageFilter] = useState<Set<string> | null>(null);
   const [storageSearch, setStorageSearch] = useState('');
@@ -523,7 +567,10 @@ export function CountDetailPage() {
   const movements = count?.movements ?? [];
   const movementSignature = movements.map((movement) => movement.id).join(',');
   const movementsAcknowledged = acknowledgedMovementSignature === movementSignature;
-  const productMap = useMemo(() => new Map((products.data || []).map(p => [p.id, p])), [products.data]);
+  function productCategoryName(productId: number) {
+    const category = productMap.get(productId)?.category;
+    return category ? categoryMap.get(category) || category : 'Uncategorised';
+  }
   const outlet = currentUser.data?.outlets.find((candidate) => candidate.id === activeOutletId);
   const outletName = outlet?.name || currentUser.data?.storeName || 'Selected outlet';
   useEffect(() => {
@@ -591,15 +638,14 @@ export function CountDetailPage() {
     }
     const workbook = new ExcelJS.Workbook();
     workbook.creator = 'ZUS Stockroom';
-    const group = new Map<string, typeof count.lines>();
-    for (const line of count.lines.filter(matchesStorageFilter)) {
-      const sheetName = groupBy === 'section'
-        ? (line.sectionName || 'Outlet total')
-        : (productMap.get(line.productId)?.category || 'Uncategorised');
-      group.set(sheetName, [...(group.get(sheetName) || []), line]);
-    }
+    const storageGroups = groupCountTemplateLines(
+      count.lines.filter(matchesStorageFilter),
+      line => productCategoryName(line.productId),
+    );
     const usedSheetNames = new Set<string>();
-    for (const [groupName, lines] of group) {
+    for (const storageGroup of storageGroups) {
+      const groupName = storageGroup.sectionName;
+      const lines = storageGroup.categories.flatMap(category => category.lines);
       const baseName = groupName.replace(/[\\/*?:[\]]/g, '-').replace(/['"]+$/g, '').slice(0, 31);
       let sheetName = baseName;
       let suffix = 2;
@@ -612,7 +658,7 @@ export function CountDetailPage() {
       sheet.addRow([groupName]);
       sheet.mergeCells(1, 1, 1, STOCKTAKE_HEADERS.length);
       sheet.addRow([...STOCKTAKE_HEADERS]);
-      [12, 34, 17, 17, 16, 16, 20, 12, 15, 14].forEach((width, index) => {
+      [12, 34, 22, 17, 17, 16, 16, 20, 12, 15, 14].forEach((width, index) => {
         sheet.getColumn(index + 1).width = width;
       });
       sheet.getRow(1).height = 27;
@@ -621,25 +667,36 @@ export function CountDetailPage() {
       sheet.getRow(1).alignment = { vertical: 'middle', horizontal: 'left' };
       sheet.getRow(2).font = { bold: true, color: { argb: 'FFFFFFFF' } };
       sheet.getRow(2).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2D5B99' } };
-      for (const line of lines) {
-        const product = productMap.get(line.productId);
-        sheet.addRow([
-          line.productId,
-          line.productName,
-          null,
-          product?.bundleUnit || '',
-          null,
-          line.unit,
-          line.sectionName || 'Outlet total',
-          line.sectionId ?? '',
-          count.id,
-          bundleSize(line),
-        ]);
+      let previousCategory = '';
+      for (const category of storageGroup.categories) {
+        for (const line of category.lines) {
+          const product = productMap.get(line.productId);
+          const row = sheet.addRow([
+            line.productId,
+            line.productName,
+            category.categoryName,
+            null,
+            product?.bundleUnit || '',
+            null,
+            line.unit,
+            line.sectionName || 'Outlet total',
+            line.sectionId ?? '',
+            count.id,
+            bundleSize(line),
+          ]);
+          row.getCell(3).font = { bold: true, color: { argb: 'FF101D79' } };
+          if (category.categoryName !== previousCategory) {
+            row.getCell(3).border = {
+              top: { style: 'medium', color: { argb: 'FFCEC4AB' } },
+            };
+            previousCategory = category.categoryName;
+          }
+        }
       }
       sheet.getColumn(1).hidden = true;
-      [7, 8, 9, 10].forEach((column) => { sheet.getColumn(column).hidden = true; });
+      [8, 9, 10, 11].forEach((column) => { sheet.getColumn(column).hidden = true; });
       const lastRow = Math.max(3, lines.length + 2);
-      for (const column of ['C', 'E']) {
+      for (const column of ['D', 'F']) {
         for (let rowNumber = 3; rowNumber <= lastRow; rowNumber += 1) {
           sheet.getCell(`${column}${rowNumber}`).dataValidation = {
             type: 'whole',
@@ -653,7 +710,7 @@ export function CountDetailPage() {
         }
       }
       sheet.views = [{ state: 'frozen', ySplit: 2 }];
-      sheet.autoFilter = { from: 'A2', to: `F${lastRow}` };
+      sheet.autoFilter = { from: 'A2', to: `G${lastRow}` };
       sheet.pageSetup.orientation = 'landscape';
       sheet.pageSetup.paperSize = 9;
       sheet.pageSetup.fitToPage = true;
@@ -666,7 +723,7 @@ export function CountDetailPage() {
       [`Outlet: ${outletName}`],
       [`Count session: #${count.id} · ${titleCase(count.scope)} · count date ${dateText(count.countDate)}`],
       [`Notes: ${count.notes || '—'}`],
-      ['Each worksheet represents one stock section. The Product ID and session details are hidden; do not unhide or change them.'],
+      ['Each worksheet tab represents one storage area. Products are grouped by category; use the Category column to filter. The Product ID and session details are hidden; do not unhide or change them.'],
       ['Enter whole bundles and loose base units. Extra loose units are converted into bundles only when you review the count.'],
       ['Leave both count fields blank if not counted. Enter 0 when you counted the product and found none. If one field is filled, a blank in the other field is treated as 0.'],
       ['This is a blind-count worksheet: expected stock is not included. Upload it to the same count session, then review entered rows before confirming.'],
@@ -878,7 +935,7 @@ export function CountDetailPage() {
     {query.isLoading ? <div className="panel p-6"><div className="skeleton h-8 w-1/3"/><div className="skeleton mt-5 h-24 w-full"/></div> : query.isError || !count ? <div className="panel p-6"><b>Count could not be loaded</b><button className="btn btn-soft ml-3" onClick={() => void query.refetch()}>Retry</button></div> : <>
        <Heading title="Stock Count" detail="Count each product as whole bundles plus loose items. Extra loose items are rolled into bundles. Blank counts stay unchanged; enter 0 only when you counted zero." action={<div className="flex flex-wrap items-center gap-2">{count.status !== 'completed' && <button className="btn btn-soft text-xs" disabled={activeOutletId === null} onClick={() => void downloadTemplate()}><Download size={14}/> Stock Count Template</button>}{count.status === 'completed' && count.workbook && <button className="btn btn-soft text-xs" onClick={() => void downloadSubmittedWorkbook()}><Download size={14}/> Download submitted workbook</button>}{count.status === 'completed' && <button className="btn btn-soft text-xs" title={`Print or save as ${stockTakeNumber}.pdf`} onClick={() => printNamedDocument(document.getElementById(`stock-take-print-${count.id}`), stockTakeNumber)}><Printer size={14}/> Print / Save PDF</button>}{count.status !== 'completed' && <button className="btn btn-soft text-xs" onClick={printBlankSheet}><Printer size={14}/> Print blank sheet</button>}<span className={`rounded-full px-3 py-2 text-xs font-bold ${count.status === 'completed' ? 'bg-[#e5f0e9] text-[#28644b]' : 'bg-[#f8eed6] text-[#875b15]'}`}>{titleCase(count.status)}</span></div>}/>
       {count.workbook && <p className="mb-4 text-xs text-muted-foreground">Original workbook: <b className="text-foreground">{count.workbook.name}</b> · submitted by {count.workbook.uploadedBy} · {dateTimeText(count.workbook.submittedAt)}</p>}
-      {count.status === 'completed' && <section id={`stock-take-print-${count.id}`} className="print-only-document p-8 text-black" data-print-document="stock-take">
+       {count.status === 'completed' && <section id={`stock-take-print-${count.id}`} className="print-only-document stock-count-print-report p-8 text-black" data-print-document="stock-take">
         <header className="flex items-start justify-between border-b-2 border-black pb-5">
           <div><p className="text-xs font-bold uppercase tracking-[.18em]">ZUS Stockroom · Store Operations</p><h1 className="mt-3 text-3xl font-extrabold">Stock-take summary</h1><p className="mt-1 text-sm">{stockTakeNumber}</p></div>
            <div className="text-right text-sm"><p className="font-bold">Completed</p><p className="mt-2">Count date · {dateText(count.countDate)}</p><p className="mt-1">Completed · {dateText(count.completedAt)}</p></div>
@@ -996,12 +1053,12 @@ export function CountDetailPage() {
                   const total = calculate(line);
                   const size = bundleSize(line);
                   const hasBundle = size > 1;
-                  const normalized = total === null ? null : splitCount(total, size);
-                  const inHand = total === null
-                    ? 'Not counted'
-                    : hasBundle && normalized
-                      ? `${quantityText(Number(normalized.bundles))} ${product?.bundleUnit || 'bundles'} (${quantityText(total)} ${line.unit})`
-                      : `${quantityText(total)} ${line.unit}`;
+                  const inHand = formatCountInHand(
+                    total,
+                    size,
+                    product?.bundleUnit || 'bundles',
+                    line.unit,
+                  ) || 'Not counted';
                   return <article key={key} className="border-b border-border/70 px-3 py-3 last:border-0">
                     <div className="text-sm font-semibold leading-snug">{line.productName}</div>
                     <div className="mt-1 text-[10px] text-muted-foreground">{product?.category || 'Uncategorised'}</div>
@@ -1033,7 +1090,7 @@ export function CountDetailPage() {
             {visibleLines.length === 0 && <div className="p-6 text-center text-sm text-muted-foreground">No products match the current search and storage selection.</div>}
           </div>
           <div className="mt-3 hidden overflow-x-auto rounded-xl border border-border sm:block"><div className="grid min-w-[620px] grid-cols-[minmax(190px,1fr)_100px_110px_150px] gap-3 border-b border-border bg-muted/50 px-5 py-3 text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground"><span>Product</span><span>Bundles</span><span>Loose</span><span>In hand</span></div>
-            {[...groupedLines.entries()].map(([group, lines]) => { const isExpanded = Boolean(searchTerm) || expandedSections.has(group); const counted = lines.filter(hasEntry).length; return <section key={group}><button type="button" aria-expanded={isExpanded} className="sticky top-0 z-10 flex w-full items-center justify-between border-b border-[#2c603f] bg-[#316c45] px-5 py-2 text-left text-xs font-extrabold text-white" onClick={() => setExpandedSections(current => { const next = new Set(current); if (next.has(group)) next.delete(group); else next.add(group); return next; })}><span className="flex items-center gap-2">{isExpanded ? <ChevronDown size={15}/> : <ChevronRight size={15}/>}<span>{group}<span className="ml-2 font-medium text-white/75">{lines.length} product{lines.length === 1 ? '' : 's'}</span></span></span><span className="rounded-full bg-white/20 px-2 py-1 text-[10px] font-bold text-white">{counted}/{lines.length} counted</span></button>{isExpanded && lines.map(line => { const key = keyFor(line.productId,line.sectionId); const p = productMap.get(line.productId); const current = draft(line); const total = calculate(line); const size = bundleSize(line); const hasBundle = size > 1; const normalized = total === null ? null : splitCount(total, size); return <div key={key} className="grid min-w-[620px] grid-cols-[minmax(190px,1fr)_100px_110px_150px] items-center gap-3 border-b border-border/70 px-5 py-4 last:border-0"><div><b className="text-xs">{line.productName}</b><div className="mt-1 text-[10px] text-muted-foreground">{p?.category || 'Uncategorised'} · {hasBundle ? `${size} ${p?.unit} = 1 ${p?.bundleUnit}` : line.unit}</div></div><input aria-label={`Bundle count ${line.productName}`} disabled={count.status === 'completed' || !hasBundle} className="field px-2 text-center mono disabled:opacity-50" type="number" min="0" step="1" value={current.bundles} placeholder={hasBundle ? '0' : '—'} onChange={e => setDraftValue(line, 'bundles', e.target.value)}/><input aria-label={`Loose count ${line.productName}`} disabled={count.status === 'completed'} className="field px-2 text-center mono" type="number" min="0" step="1" value={current.loose} placeholder="0" onChange={e => setDraftValue(line, 'loose', e.target.value)}/><span className="mono text-xs">{total === null ? '—' : hasBundle && normalized ? `${quantityText(Number(normalized.bundles))} ${p?.bundleUnit} (${quantityText(total)} ${line.unit})` : `${quantityText(total)} ${line.unit}`}</span></div>; })}</section>; })}
+            {[...groupedLines.entries()].map(([group, lines]) => { const isExpanded = Boolean(searchTerm) || expandedSections.has(group); const counted = lines.filter(hasEntry).length; return <section key={group}><button type="button" aria-expanded={isExpanded} className="sticky top-0 z-10 flex w-full items-center justify-between border-b border-[#2c603f] bg-[#316c45] px-5 py-2 text-left text-xs font-extrabold text-white" onClick={() => setExpandedSections(current => { const next = new Set(current); if (next.has(group)) next.delete(group); else next.add(group); return next; })}><span className="flex items-center gap-2">{isExpanded ? <ChevronDown size={15}/> : <ChevronRight size={15}/>}<span>{group}<span className="ml-2 font-medium text-white/75">{lines.length} product{lines.length === 1 ? '' : 's'}</span></span></span><span className="rounded-full bg-white/20 px-2 py-1 text-[10px] font-bold text-white">{counted}/{lines.length} counted</span></button>{isExpanded && lines.map(line => { const key = keyFor(line.productId,line.sectionId); const p = productMap.get(line.productId); const current = draft(line); const total = calculate(line); const size = bundleSize(line); const hasBundle = size > 1; return <div key={key} className="grid min-w-[620px] grid-cols-[minmax(190px,1fr)_100px_110px_150px] items-center gap-3 border-b border-border/70 px-5 py-4 last:border-0"><div><b className="text-xs">{line.productName}</b><div className="mt-1 text-[10px] text-muted-foreground">{p?.category || 'Uncategorised'} · {hasBundle ? `${size} ${p?.unit} = 1 ${p?.bundleUnit}` : line.unit}</div></div><input aria-label={`Bundle count ${line.productName}`} disabled={count.status === 'completed' || !hasBundle} className="field px-2 text-center mono disabled:opacity-50" type="number" min="0" step="1" value={current.bundles} placeholder={hasBundle ? '0' : '—'} onChange={e => setDraftValue(line, 'bundles', e.target.value)}/><input aria-label={`Loose count ${line.productName}`} disabled={count.status === 'completed'} className="field px-2 text-center mono" type="number" min="0" step="1" value={current.loose} placeholder="0" onChange={e => setDraftValue(line, 'loose', e.target.value)}/><span className="mono text-xs">{formatCountInHand(total, size, p?.bundleUnit || 'bundles', line.unit) || '—'}</span></div>; })}</section>; })}
             {visibleLines.length === 0 && <div className="p-8 text-center text-sm text-muted-foreground">No products match the current search and storage selection.</div>}
           </div>
           <div className="mt-5 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">

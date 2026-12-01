@@ -7,7 +7,7 @@ import { Route, Switch, Redirect, Link, useLocation, Router as WouterRouter, use
 import {
   Activity, AlertTriangle, ArrowDownRight, ArrowRight, ArrowUpRight, BookOpen, Boxes, Check, CheckCircle2, ChevronDown, Copy,
   ClipboardCheck, Clock3, Coffee, Download, FilePlus2, Filter, LayoutDashboard, LogOut, Menu, Package, Plus, Search,
-  ShieldCheck, ShoppingBag, SlidersHorizontal, Sparkles, UserRound, Users, X, CalendarClock, RefreshCw, Building2, Settings, Truck, Thermometer,
+  ShieldCheck, ShoppingBag, SlidersHorizontal, Sparkles, UserRound, Users, X, CalendarClock, RefreshCw, Building2, Settings, Truck, Thermometer, Trash2,
 } from 'lucide-react';
 import {
   getGetCurrentUserQueryKey, getGetDashboardSummaryQueryKey, getGetProductQueryKey, getGetStockCountQueryKey, getHealthCheckQueryKey,
@@ -18,7 +18,7 @@ import {
   getListStockCountsQueryKey, getListStockMovementsQueryKey, getListStoreUsersQueryKey,
   getListProductCategoriesQueryKey, getListStockSectionsQueryKey,
   getGetStockTransferOptionsQueryKey,
-  useAddStoreMember, useCreateProduct, useCreatePurchaseOrder, useCreateStockAdjustment, useCreateStockCount,
+  useAddStoreMember, useCreateProduct, useDeleteProduct, useCreatePurchaseOrder, useCreateStockAdjustment, useCreateStockCount,
   useRequestStoreUserPasswordReset, useListStoreSecurityEvents, useListActivity, useCompleteStoreUserPasswordReset,
   useCreateOutlet, useRenameOutlet, useUpdateOutlet, useUpdateWorkspace, useCreateSupplier, useUpdateSupplier, useListSuppliers,
   useListDeliveries, useCreateDelivery, useDecideDelivery,
@@ -850,8 +850,11 @@ function ProductDialog({ item, close }: { item?: Product; close: () => void }) {
     <label className="block text-xs font-bold">Category<SearchableSelect required className="mt-1.5" value={selectedCategory} onChange={(e) => set('category', e.target.value)} disabled={categoriesQuery.isLoading || categories.length === 0}><option value="">Choose a category</option>{categories.map((c) => <option key={c.key} value={c.key}>{c.name}</option>)}</SearchableSelect></label>
     {!categoriesQuery.isLoading && categories.length === 0 && <p className="text-xs text-[#98483e]">Add a category in Categories & storage before adding products.</p>}
     <label className="block text-xs font-bold">Default stock section<SearchableSelect required className="mt-1.5" value={selectedSectionId} onChange={(e) => set('defaultSectionId', e.target.value)} disabled={sectionsQuery.isLoading || sections.length === 0}><option value="">Choose a stock section</option>{sections.map((section) => <option key={section.id} value={section.id}>{section.name}{section.isDefault ? ' · default' : ''}</option>)}</SearchableSelect><span className="mt-1 block text-[10px] font-normal text-muted-foreground">Newly received stock starts here. Existing stock can remain in, or move to, other sections.</span></label>
-    <div className="grid gap-3 sm:grid-cols-2"><label className="block text-xs font-bold">Base unit<input required value={form.unit} onChange={(e) => set('unit', e.target.value)} className="field mt-1.5" placeholder="each, bottle"/></label><label className="block text-xs font-bold">Bundle unit<input required value={form.bundleUnit} onChange={(e) => set('bundleUnit', e.target.value)} className="field mt-1.5" placeholder="pack, carton"/></label></div>
-    <label className="block text-xs font-bold">Units per bundle<input type="number" min=".01" step=".01" required value={form.bundleSize} onChange={(e) => set('bundleSize', e.target.value)} className="field mt-1.5"/></label>
+    <div className="grid gap-3 sm:grid-cols-3">
+      <label className="block text-xs font-bold">Qty per bundle<input type="number" min=".01" step=".01" required value={form.bundleSize} onChange={(e) => set('bundleSize', e.target.value)} className="field mt-1.5"/></label>
+      <label className="block text-xs font-bold">Unit<input required value={form.unit} onChange={(e) => set('unit', e.target.value)} className="field mt-1.5" placeholder="each, bottle"/></label>
+      <label className="block text-xs font-bold">Bundle unit<input required value={form.bundleUnit} onChange={(e) => set('bundleUnit', e.target.value)} className="field mt-1.5" placeholder="pack, carton"/></label>
+    </div>
     <div className="grid gap-3 sm:grid-cols-2"><label className="block text-xs font-bold">Low-stock threshold<input data-testid="input-product-min-stock" type="number" min="0" step=".01" required value={form.minStock} onChange={(e) => set('minStock', e.target.value)} className="field mt-1.5"/></label><label className="block text-xs font-bold">Threshold unit<select className="field mt-1.5" value={form.minStockUnit} onChange={(e) => set('minStockUnit', e.target.value)}><option value="unit">{form.unit || 'Base unit'}</option><option value="bundle">{form.bundleUnit || 'Bundle unit'}</option></select></label></div>
     <label className="block text-xs font-bold">Preferred supplier<SearchableSelect className="mt-1.5" value={form.preferredSupplierId} onChange={(e) => set('preferredSupplierId', e.target.value)}><option value="">No preferred supplier</option>{(suppliersQuery.data || []).filter((supplier) => supplier.active || String(supplier.id) === form.preferredSupplierId).map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}</SearchableSelect></label>
      {!item && <div className="grid gap-3 sm:grid-cols-2"><label className="block text-xs font-bold">Opening stock<input className="field mt-1.5" type="number" min="0" step=".01" value={form.openingStock} onChange={(e) => set('openingStock', e.target.value)}/></label><label className="block text-xs font-bold">Opening stock expiry (optional)<input className="field mt-1.5" type="date" value={form.openingExpiry} onChange={(e) => set('openingExpiry', e.target.value)}/></label></div>}
@@ -909,7 +912,7 @@ function ProductDialog({ item, close }: { item?: Product; close: () => void }) {
         <label className="block text-xs font-bold">Minimum °C<input type="number" min="-60" max="100" step=".1" value={form.tempMinC} onChange={(e) => set('tempMinC', e.target.value)} className="field mt-1.5" placeholder="Use category range"/></label>
         <label className="block text-xs font-bold">Maximum °C<input type="number" min="-60" max="100" step=".1" value={form.tempMaxC} onChange={(e) => set('tempMaxC', e.target.value)} className="field mt-1.5" placeholder="Use category range"/></label>
       </div>
-      <p className="mt-2 text-[10px] leading-4 text-muted-foreground">Leave both blank to use the category range. Set both to override it for this product only; the handling SOP remains on the category.</p>
+      <p className="mt-2 text-[10px] leading-4 text-muted-foreground">Leave both blank to use the category range. Set both to override it for this product only.</p>
     </div>
     {item && <label className="flex items-center gap-2 text-xs font-bold"><input type="checkbox" checked={form.active} onChange={(e) => set('active', e.target.checked)} className="accent-[#155d4d]"/> Active in catalogue</label>}
     {sections.length === 0 && !sectionsQuery.isLoading && <p className="text-xs text-[#98483e]">Create a stock section in Manage lists before adding products.</p>}
@@ -928,8 +931,27 @@ function Products() {
   const sectionsQuery = useListStockSections({ query: { queryKey: getListStockSectionsQueryKey() } });
   const sections = sectionsQuery.data || [];
   const batchesQuery = useListStockBatches({}, { query: { queryKey: getListStockBatchesQueryKey({}) } });
+  const removeProduct = useDeleteProduct();
   const params = { ...(category ? { category: category as ProductCategory } : {}), ...(active ? { active: active === 'true' } : {}) };
   const query = useListProducts(params, { query: { queryKey: getListProductsQueryKey(params) } }); const rows = query.data || [];
+  function deleteProduct(product: Product) {
+    const confirmed = window.confirm(
+      `Permanently delete "${product.name}"? Products with stock or any count, delivery, transfer, or order history must be archived instead.`,
+    );
+    if (!confirmed) return;
+    removeProduct.mutate(
+      { productId: product.id },
+      {
+        onSuccess: () => {
+          toast.success('Product deleted');
+          void queryClient.invalidateQueries({ queryKey: getListProductsQueryKey() });
+          void queryClient.invalidateQueries({ queryKey: getGetDashboardSummaryQueryKey() });
+          void queryClient.invalidateQueries({ queryKey: getListActivityQueryKey() });
+        },
+        onError: (error) => toast.error(error.message || 'Could not delete product'),
+      },
+    );
+  }
   const searchTerm = search.trim().toLocaleLowerCase();
   const visibleRows = rows.filter((product) => {
     const categoryName = categories.find((item) => item.key === product.category)?.name || product.category;
@@ -1022,6 +1044,17 @@ function Products() {
               <div className="flex items-center justify-between gap-2 md:justify-end">
                 <span className="md:hidden"><Pill tone={product.active ? 'good' : 'neutral'}>{product.active ? 'Active' : 'Inactive'}</Pill></span>
                 <button data-testid={`button-edit-product-${product.id}`} className="btn btn-ghost px-2 text-xs" onClick={() => { setEdit(product); setDialog(true); }}>Edit</button>
+                <button
+                  type="button"
+                  data-testid={`button-delete-product-${product.id}`}
+                  aria-label={`Delete ${product.name}`}
+                  title="Permanently delete product"
+                  disabled={removeProduct.isPending}
+                  className="btn btn-ghost p-2 text-[#98483e]"
+                  onClick={() => deleteProduct(product)}
+                >
+                  <Trash2 size={15} />
+                </button>
               </div>
             </div>
             <div className="border-t border-border/50 bg-[#f8f7f2] px-5 py-2.5">

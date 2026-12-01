@@ -18,7 +18,7 @@ const guides: Record<string, Guide> = {
     ],
   },
   products: {
-    title: "Products & SOP",
+    title: "Products",
     summary: "Keep the catalogue, storage defaults, and receiving rules accurate.",
     steps: [
       "Search by product or category, then open a product to update its details.",
@@ -30,7 +30,7 @@ const guides: Record<string, Guide> = {
     title: "Categories & storage",
     summary: "Configure reusable product categories and the physical stock sections inside an outlet.",
     steps: [
-      "Set a category receiving temperature range and handling notes for products in that category.",
+      "Set the receiving temperature range for products in that category.",
       "Create sections such as Chiller, Freezer, Dry Store, or Room for this outlet.",
       "Products can keep a default section while their batches are counted and tracked in more than one section.",
     ],

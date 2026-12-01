@@ -49,7 +49,6 @@ export default function CatalogueSettings() {
   const [editName, setEditName] = useState("");
   const [editTempMinC, setEditTempMinC] = useState("");
   const [editTempMaxC, setEditTempMaxC] = useState("");
-  const [editHandlingSop, setEditHandlingSop] = useState("");
   const [deleteCategoryId, setDeleteCategoryId] = useState<number | null>(null);
   const [deleteSectionId, setDeleteSectionId] = useState<number | null>(null);
   const canManage = managerRoles.includes(userQuery.data?.role ?? "");
@@ -107,14 +106,13 @@ export default function CatalogueSettings() {
           name,
           receivingTempMinC,
           receivingTempMaxC,
-          receivingHandlingSop: editHandlingSop.trim(),
         },
       },
       {
         onSuccess: () => {
           setEditingCategory(null);
           refreshProductsAndLists();
-          toast.success("Category and receiving SOP saved");
+          toast.success("Category saved");
         },
         onError: (error) => toast.error(errorMessage(error, "Could not rename category")),
       },
@@ -224,7 +222,7 @@ export default function CatalogueSettings() {
                 </span>
                 <div>
                   <h2 className="text-base font-extrabold">Product categories</h2>
-                  <p className="mt-1 text-xs text-muted-foreground">Group products here and set the receiving temperature and handling SOP shared by each category.</p>
+                  <p className="mt-1 text-xs text-muted-foreground">Group products here and set the receiving temperature range shared by each category.</p>
                 </div>
               </div>
               {canManage && (
@@ -269,10 +267,6 @@ export default function CatalogueSettings() {
                           <input type="number" min="-60" max="100" step=".1" className="field mt-1.5" value={editTempMaxC} onChange={(event) => setEditTempMaxC(event.target.value)} placeholder="Optional" />
                         </label>
                       </div>
-                      <label className="block text-xs font-bold">
-                        Receiving and handling SOP
-                        <textarea maxLength={4000} className="field mt-1.5 min-h-20 resize-y" value={editHandlingSop} onChange={(event) => setEditHandlingSop(event.target.value)} placeholder="Instructions shared by every product in this category" />
-                      </label>
                       <div className="flex justify-end gap-2">
                         <button className="btn btn-primary px-3" disabled={!editName.trim() || updateCategory.isPending}>
                           <Check size={15} /> Save category
@@ -302,18 +296,16 @@ export default function CatalogueSettings() {
                             {category.receivingTempMinC !== null && category.receivingTempMaxC !== null
                               ? `${category.receivingTempMinC}°C to ${category.receivingTempMaxC}°C`
                               : "No temperature range"}
-                            {category.receivingHandlingSop ? " · Receiving SOP set" : ""}
                           </div>
                         </div>
                       </div>
                       {canManage && (
                         <div className="flex shrink-0 gap-1">
-                          <button className="btn btn-ghost p-2" aria-label={`Edit ${category.name} category and receiving SOP`} onClick={() => {
+                          <button className="btn btn-ghost p-2" aria-label={`Edit ${category.name} category`} onClick={() => {
                             setEditingCategory(category.id);
                             setEditName(category.name);
                             setEditTempMinC(category.receivingTempMinC === null ? "" : String(category.receivingTempMinC));
                             setEditTempMaxC(category.receivingTempMaxC === null ? "" : String(category.receivingTempMaxC));
-                            setEditHandlingSop(category.receivingHandlingSop);
                             setDeleteCategoryId(null);
                           }}>
                             <Pencil size={14} />

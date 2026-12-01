@@ -498,6 +498,19 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Product" }
+    delete:
+      operationId: deleteProduct
+      tags: [products]
+      summary: Delete a product with no stock or transaction history
+      responses:
+        "204":
+          description: Product deleted
+        "400":
+          description: Invalid product identifier
+        "404":
+          description: Product not found in this outlet
+        "409":
+          description: Product has stock or transaction history and must be archived instead
   /product-categories:
     get:
       operationId: listProductCategories

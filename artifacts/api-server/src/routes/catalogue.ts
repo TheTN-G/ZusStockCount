@@ -28,7 +28,7 @@ import {
 import { ApiError } from "../lib/api-error";
 import {
   categoryKeyFromName,
-  ensureDefaultProductCategories,
+  removeUnusedDefaultProductCategories,
   ensureDefaultStockSection,
 } from "../lib/catalogue-data";
 import { requireRoles } from "../middlewares/storeUser";
@@ -54,7 +54,7 @@ function isUniqueViolation(error: unknown): boolean {
 
 router.get("/product-categories", async (req, res): Promise<void> => {
   const categories = await db.transaction(async (tx) => {
-    await ensureDefaultProductCategories(tx, req.storeroomId!);
+    await removeUnusedDefaultProductCategories(tx, req.storeroomId!);
     return tx
       .select()
       .from(productCategoriesTable)
@@ -86,7 +86,6 @@ router.post(
     }
     try {
       const category = await db.transaction(async (tx) => {
-        await ensureDefaultProductCategories(tx, req.storeroomId!);
         const [sameName] = await tx
           .select({ id: productCategoriesTable.id })
           .from(productCategoriesTable)
@@ -165,7 +164,6 @@ router.patch(
     }
     try {
       const category = await db.transaction(async (tx) => {
-        await ensureDefaultProductCategories(tx, req.storeroomId!);
         const [current] = await tx
           .select()
           .from(productCategoriesTable)

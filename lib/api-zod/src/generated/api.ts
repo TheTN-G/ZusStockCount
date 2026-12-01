@@ -973,6 +973,16 @@ export const UpdateProductResponse = zod.object({
 
 
 /**
+ * @summary Delete a product with no stock or transaction history
+ */
+export const DeleteProductParams = zod.object({
+  "productId": zod.coerce.number().int()
+})
+
+export const DeleteProductResponse = zod.void()
+
+
+/**
  * @summary List product categories for the selected outlet
  */
 export const ListProductCategoriesResponseItem = zod.object({
