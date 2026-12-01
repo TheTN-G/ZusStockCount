@@ -28,6 +28,18 @@ export interface ProductInput {
   minStockUnit?: ProductInputMinStockUnit;
   /** @nullable */
   preferredSupplierId?: number | null;
+  trackExpiry?: boolean;
+  /**
+     * @minimum 0
+     * @maximum 3650
+     * @nullable
+     */
+  minDaysLeft?: number | null;
+  /**
+     * @minimum 0
+     * @maximum 365
+     */
+  warnDays?: number;
   openingStock?: ProductInputOpeningStock;
   /**
      * @minimum -60

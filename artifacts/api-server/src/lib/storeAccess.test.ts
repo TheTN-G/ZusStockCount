@@ -62,6 +62,16 @@ test("purchase-order receipts require receiving access instead of purchase-order
   );
 });
 
+test("staff can save drafts but cannot issue, approve, or cancel purchase orders", () => {
+  const access = { purchaseOrders: "edit", approvals: "edit" };
+  assert.equal(staffMayAccessRequest("/purchase-orders", "POST", access), true);
+  for (const action of ["issue", "decision", "approve", "cancel"]) {
+    const path = `/purchase-orders/7/${action}`;
+    assert.equal(staffMayAccessRequest(path, "POST", access), false);
+    assert.match(accessDenialForRequest("staff", access, path, "POST") || "", /owner, manager, or supervisor/i);
+  }
+});
+
 test("owners and managers are not restricted by staff section permissions", () => {
   assert.equal(accessDenialForRequest("owner", {}, "/products", "DELETE"), null);
   assert.equal(accessDenialForRequest("supervisor", {}, "/products", "POST"), null);

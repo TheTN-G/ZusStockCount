@@ -66,6 +66,34 @@ export class ObjectStorageService {
       .delete({ ignoreNotFound: true });
   }
 
+  async listOldStockCountWorkbooks(cutoff: Date): Promise<string[]> {
+    const privateDir = process.env.PRIVATE_OBJECT_DIR;
+    if (!privateDir) throw new Error("PRIVATE_OBJECT_DIR is not configured.");
+    const privateRoot = privateDir.endsWith("/") ? privateDir.slice(0, -1) : privateDir;
+    const [bucketName, ...rootParts] = privateRoot.replace(/^\/+/, "").split("/");
+    const rootPrefix = rootParts.length > 0 ? `${rootParts.join("/")}/` : "";
+    const objectPrefix = `${rootPrefix}count-workbooks/`;
+    if (!bucketName) throw new Error("Private object path is invalid.");
+
+    const [files] = await objectStorageClient
+      .bucket(bucketName)
+      .getFiles({ prefix: objectPrefix });
+    const oldObjectPaths: string[] = [];
+    for (const file of files) {
+      const objectPath = `/objects/${file.name.slice(rootPrefix.length)}`;
+      if (!/^\/objects\/count-workbooks\/\d+\/\d+\/[0-9a-f-]{36}\.xlsx$/i.test(objectPath)) {
+        continue;
+      }
+
+      const updated = file.metadata.updated ?? (await file.getMetadata())[0].updated;
+      const updatedAt = updated ? new Date(updated) : undefined;
+      if (updatedAt && !Number.isNaN(updatedAt.getTime()) && updatedAt <= cutoff) {
+        oldObjectPaths.push(objectPath);
+      }
+    }
+    return oldObjectPaths;
+  }
+
   async downloadObject(file: File): Promise<Response> {
     const [metadata] = await file.getMetadata();
     const webStream = Readable.toWeb(file.createReadStream()) as ReadableStream;

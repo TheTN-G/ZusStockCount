@@ -49,6 +49,9 @@ export async function listProducts(
       minStock: productsTable.minStock,
       minStockUnit: productsTable.minStockUnit,
       preferredSupplierId: productsTable.preferredSupplierId,
+      trackExpiry: productsTable.trackExpiry,
+      minDaysLeft: productsTable.minDaysLeft,
+      warnDays: productsTable.warnDays,
       active: productsTable.active,
       stockOnHand: sql<number>`coalesce(sum(${stockBatchesTable.quantity}), 0)::float`,
     })
@@ -124,6 +127,7 @@ export async function applyInventoryDelta(
   tx: Transaction,
   input: {
     productId: number;
+    batchId?: number;
     productName: string;
     quantityDelta: number;
     reason: string;
@@ -185,6 +189,31 @@ export async function applyInventoryDelta(
     });
   } else if (quantityDelta < 0) {
     let remaining = Math.abs(quantityDelta);
+    if (input.batchId !== undefined) {
+      const [batch] = await tx
+        .select()
+        .from(stockBatchesTable)
+        .where(and(
+          eq(stockBatchesTable.id, input.batchId),
+          eq(stockBatchesTable.productId, productId),
+        ))
+        .for("update")
+        .limit(1);
+      if (!batch || (sectionId !== null && batch.sectionId !== sectionId)) {
+        throw new ApiError(404, "The selected stock batch was not found in this section.");
+      }
+      if (batch.quantity + quantityDelta < -0.001) {
+        throw new ApiError(409, `Only ${batch.quantity} ${input.productName} is left in this batch.`);
+      }
+      await tx
+        .update(stockBatchesTable)
+        .set({ quantity: Math.max(0, batch.quantity - remaining) })
+        .where(eq(stockBatchesTable.id, batch.id));
+      remaining = 0;
+    }
+    if (remaining <= 0.001) {
+      // The selected batch was fully adjusted above.
+    } else {
     const conditions = [eq(stockBatchesTable.productId, productId)];
     if (sectionId) conditions.push(eq(stockBatchesTable.sectionId, sectionId));
     const batches = await tx
@@ -214,6 +243,7 @@ export async function applyInventoryDelta(
         .set({ quantity: Math.max(0, batch.quantity - removed) })
         .where(eq(stockBatchesTable.id, batch.id));
       remaining -= removed;
+    }
     }
   }
 

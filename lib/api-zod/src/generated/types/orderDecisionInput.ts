@@ -7,7 +7,14 @@
  */
 import type { OrderDecisionInputDecision } from './orderDecisionInputDecision';
 
+/**
+ * Rejected decisions require a non-whitespace note; approved decisions may omit it.
+ */
 export interface OrderDecisionInput {
   decision: OrderDecisionInputDecision;
+  /**
+     * Required and non-whitespace for rejection; optional for approval.
+     * @maxLength 1000
+     */
   note?: string;
 }

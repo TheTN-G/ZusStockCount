@@ -26,6 +26,18 @@ export interface Product {
   stockOnHand: number;
   lowStock: boolean;
   active: boolean;
+  trackExpiry: boolean;
+  /**
+     * @minimum 0
+     * @maximum 3650
+     * @nullable
+     */
+  minDaysLeft: number | null;
+  /**
+     * @minimum 0
+     * @maximum 365
+     */
+  warnDays: number;
   /** @nullable */
   tempMinC: number | null;
   /** @nullable */

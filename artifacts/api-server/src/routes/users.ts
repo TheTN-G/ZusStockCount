@@ -241,20 +241,35 @@ router.post(
       return;
     }
 
-    const [membership] = await db
-      .insert(storeroomMembershipsTable)
-      .values({
+    const membershipCreated = await db.transaction(async (tx) => {
+      const [membership] = await tx
+        .insert(storeroomMembershipsTable)
+        .values({
+          storeroomId: req.storeroomId!,
+          userId: user.id,
+          role: body.data.role,
+          permissions:
+            body.data.role === "staff"
+              ? effectiveStoreAccess("staff", body.data.access)
+              : null,
+        })
+        .onConflictDoNothing()
+        .returning({ id: storeroomMembershipsTable.id });
+      if (!membership) return false;
+      await tx.insert(securityEventsTable).values({
         storeroomId: req.storeroomId!,
-        userId: user.id,
-        role: body.data.role,
-        permissions:
-          body.data.role === "staff"
-            ? effectiveStoreAccess("staff", body.data.access)
-            : null,
-      })
-      .onConflictDoNothing()
-      .returning({ id: storeroomMembershipsTable.id });
-    if (!membership) {
+        actorUserId: req.storeUser!.id,
+        targetUserId: user.id,
+        actorName: req.storeUser!.name,
+        targetName: user.name,
+        eventType: "teammate_added",
+        changedSections: [
+          { section: "role", previousAccess: "", newAccess: body.data.role },
+        ],
+      });
+      return true;
+    });
+    if (!membershipCreated) {
       res.status(409).json({ error: "That person is already on this storeroom team." });
       return;
     }
@@ -419,23 +434,12 @@ router.patch(
       res.status(400).json({ error: body.error.message });
       return;
     }
-    const [membership] = await db
-      .update(storeroomMembershipsTable)
-      .set({ role: body.data.role, permissions: null })
-      .where(
-        and(
-          eq(storeroomMembershipsTable.userId, params.data.userId),
-          eq(storeroomMembershipsTable.storeroomId, req.storeroomId!),
-          ne(storeroomMembershipsTable.role, "owner"),
-        ),
-      )
-      .returning({
-        userId: storeroomMembershipsTable.userId,
-        role: storeroomMembershipsTable.role,
-      });
-    if (!membership) {
-      const [target] = await db
-        .select({ role: storeroomMembershipsTable.role })
+    const result = await db.transaction(async (tx) => {
+      const [existingMembership] = await tx
+        .select({
+          userId: storeroomMembershipsTable.userId,
+          role: storeroomMembershipsTable.role,
+        })
         .from(storeroomMembershipsTable)
         .where(
           and(
@@ -443,39 +447,78 @@ router.patch(
             eq(storeroomMembershipsTable.storeroomId, req.storeroomId!),
           ),
         )
+        .for("update");
+      if (!existingMembership) return { kind: "missing" as const };
+      if (existingMembership.role === "owner") return { kind: "owner" as const };
+
+      const [user] = await tx
+        .select({
+          id: storeUsersTable.id,
+          name: storeUsersTable.name,
+          username: storeUsersTable.username,
+          email: storeUsersTable.email,
+          mustChangePassword: storeUsersTable.mustChangePassword,
+        })
+        .from(storeUsersTable)
+        .where(eq(storeUsersTable.id, existingMembership.userId))
         .limit(1);
-      res.status(target ? 409 : 404).json({
-        error: target
-          ? "The storeroom owner role cannot be changed."
-          : "Store user not found.",
-      });
-      return;
-    }
-    const [user] = await db
-      .select({
-        id: storeUsersTable.id,
-        name: storeUsersTable.name,
-        username: storeUsersTable.username,
-        email: storeUsersTable.email,
-        mustChangePassword: storeUsersTable.mustChangePassword,
-      })
-      .from(storeUsersTable)
-      .where(eq(storeUsersTable.id, membership.userId))
-      .limit(1);
-    if (!user) {
-      res.status(404).json({ error: "Store user not found." });
+      if (!user) return { kind: "user_missing" as const };
+
+      const [membership] = await tx
+        .update(storeroomMembershipsTable)
+        .set({ role: body.data.role, permissions: null })
+        .where(
+          and(
+            eq(storeroomMembershipsTable.userId, params.data.userId),
+            eq(storeroomMembershipsTable.storeroomId, req.storeroomId!),
+            ne(storeroomMembershipsTable.role, "owner"),
+          ),
+        )
+        .returning({
+          userId: storeroomMembershipsTable.userId,
+          role: storeroomMembershipsTable.role,
+        });
+      if (!membership) return { kind: "missing" as const };
+
+      if (existingMembership.role !== membership.role) {
+        await tx.insert(securityEventsTable).values({
+          storeroomId: req.storeroomId!,
+          actorUserId: req.storeUser!.id,
+          targetUserId: user.id,
+          actorName: req.storeUser!.name,
+          targetName: user.name,
+          eventType: "teammate_role_updated",
+          changedSections: [
+            {
+              section: "role",
+              previousAccess: existingMembership.role,
+              newAccess: membership.role,
+            },
+          ],
+        });
+      }
+      return { kind: "updated" as const, membership, user };
+    });
+    if (result.kind !== "updated") {
+      if (result.kind === "owner") {
+        res.status(409).json({
+          error: "The storeroom owner role cannot be changed.",
+        });
+      } else {
+        res.status(404).json({ error: "Store user not found." });
+      }
       return;
     }
     res.json(
       UpdateStoreUserRoleResponse.parse({
-        id: user.id,
-        name: user.name,
-        username: user.username,
-        email: user.email,
-        role: membership.role,
+        id: result.user.id,
+        name: result.user.name,
+        username: result.user.username,
+        email: result.user.email,
+        role: result.membership.role,
         storeName: req.storeroom!.name,
-        mustChangePassword: user.mustChangePassword,
-        access: effectiveStoreAccess(membership.role, null),
+        mustChangePassword: result.user.mustChangePassword,
+        access: effectiveStoreAccess(result.membership.role, null),
       }),
     );
   },

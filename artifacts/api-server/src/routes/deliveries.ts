@@ -25,6 +25,26 @@ import { applyInventoryDelta } from "../lib/inventory";
 
 const router: IRouter = Router();
 
+function kualaLumpurDateKey(now = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kuala_Lumpur",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  const part = (type: string) => parts.find((entry) => entry.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+function daysUntilExpiry(expiryDate: Date) {
+  const expiryKey = expiryDate.toISOString().slice(0, 10);
+  const todayKey = kualaLumpurDateKey();
+  return Math.floor(
+    (Date.parse(`${expiryKey}T00:00:00Z`) - Date.parse(`${todayKey}T00:00:00Z`)) /
+      86_400_000,
+  );
+}
+
 async function getDelivery(deliveryId: number, storeroomId: number) {
   const [delivery] = await db
     .select({
@@ -55,6 +75,7 @@ async function getDelivery(deliveryId: number, storeroomId: number) {
       quantity: deliveryLinesTable.quantity,
       tempC: deliveryLinesTable.tempC,
       expiryDate: deliveryLinesTable.expiryDate,
+      expiryLater: deliveryLinesTable.expiryLater,
       sectionId: deliveryLinesTable.sectionId,
       sectionName: deliveryLinesTable.sectionNameSnapshot,
       checkStatus: deliveryLinesTable.checkStatus,
@@ -259,6 +280,20 @@ router.post("/deliveries", async (req, res): Promise<void> => {
             issues.push(`Temperature ${item.tempC}°C is outside the allowed ${low}°C to ${high}°C range.`);
           }
         }
+        if (product.trackExpiry) {
+          if (!item.expiryDate && !item.expiryLater) {
+            issues.push("Expiry date is required for this product, or mark that it cannot be seen yet.");
+          } else if (item.expiryDate) {
+            const daysLeft = daysUntilExpiry(item.expiryDate);
+            if (daysLeft < 0) {
+              issues.push("The product has already expired.");
+            } else if (product.minDaysLeft !== null && daysLeft < product.minDaysLeft) {
+              issues.push(
+                `Only ${daysLeft} day(s) remain before expiry; this product needs at least ${product.minDaysLeft}.`,
+              );
+            }
+          }
+        }
         if (body.data.purchaseOrderId) {
           const outstanding = remaining.get(item.productId);
           if (outstanding === undefined) {
@@ -277,6 +312,7 @@ router.post("/deliveries", async (req, res): Promise<void> => {
           quantity: item.quantity,
           tempC: item.tempC ?? null,
           expiryDate: item.expiryDate?.toISOString().slice(0, 10) ?? null,
+          expiryLater: item.expiryLater,
           checkStatus: issues.length ? "review" : "pass",
           issue: issues.join(" "),
         };

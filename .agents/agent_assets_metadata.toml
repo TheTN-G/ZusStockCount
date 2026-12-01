@@ -1,0 +1,16 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "kN-OwZKHyUDcMQ8K-MM-5"
+uri = "file://generated-artifacts/ZUS-Stock-Count-Source.zip"
+type = "unspecified"
+title = "ZUS Stock Count source ZIP"
+description = "Complete tracked project source (432 files), excluding Git history, dependencies, build output, and local environment files."
+logical_id = "43977d0a-c144-4703-a654-7d152965fdfc"
+content_hash = "sha256:a48833fc9c7375828fa4ffe2ff85f18d5f420dfbb9054bdf5e4698016fe8f0b1"
+size = 639949
+mtime_ms = 1795191963319
+storage_uri = "gcs://replit-rams-assets-pike/rams/assets/repl:57751001-6995-48cf-821c-8bbc92d4bdc0/43977d0a-c144-4703-a654-7d152965fdfc/ba1c8d13-d44e-43bd-bda7-d721caf19b64"
+storage_version_token = "1795191976041289"
+content_type = "application/octet-stream"

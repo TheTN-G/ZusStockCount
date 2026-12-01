@@ -11,6 +11,7 @@ test("purchase-order PDF name uses the issued order number", () => {
 
 test("stock-take PDF name uses Kuala Lumpur year-month and a padded count id", () => {
   assert.equal(stockTakeDocumentName("2026-10-26T03:00:00.000Z", 1), "ST-2610001");
+  assert.equal(stockTakeDocumentName("2026-10-26", 1), "ST-2610001");
 });
 
 test("stock-take PDF month follows Kuala Lumpur time at month boundaries", () => {

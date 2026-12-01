@@ -81,6 +81,36 @@ export const purchaseOrderLinesTable = pgTable(
   }),
 );
 
+export const purchaseOrderEventsTable = pgTable(
+  "purchase_order_events",
+  {
+    id: serial("id").primaryKey(),
+    storeroomId: integer("storeroom_id")
+      .notNull()
+      .references(() => storeroomsTable.id, { onDelete: "cascade" }),
+    orderId: integer("order_id")
+      .notNull()
+      .references(() => purchaseOrdersTable.id, { onDelete: "cascade" }),
+    actor: text("actor").notNull(),
+    action: text("action").notNull(),
+    status: text("status").notNull(),
+    note: text("note"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => ({
+    orderCreatedIdx: index("purchase_order_events_order_created_idx").on(
+      table.orderId,
+      table.createdAt,
+    ),
+    storeroomCreatedIdx: index("purchase_order_events_storeroom_created_idx").on(
+      table.storeroomId,
+      table.createdAt,
+    ),
+  }),
+);
+
 export const insertPurchaseOrderSchema = createInsertSchema(
   purchaseOrdersTable,
 ).omit({ id: true, storeroomId: true, createdAt: true, updatedAt: true });
@@ -91,3 +121,4 @@ export type InsertPurchaseOrder = z.infer<typeof insertPurchaseOrderSchema>;
 export type InsertPurchaseOrderLine = z.infer<typeof insertPurchaseOrderLineSchema>;
 export type PurchaseOrderRecord = typeof purchaseOrdersTable.$inferSelect;
 export type PurchaseOrderLineRecord = typeof purchaseOrderLinesTable.$inferSelect;
+export type PurchaseOrderEventRecord = typeof purchaseOrderEventsTable.$inferSelect;

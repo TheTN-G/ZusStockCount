@@ -6,7 +6,7 @@ const testDirectory = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
   testDir: testDirectory,
-  testMatch: 'outlet-access.spec.ts',
+  testMatch: '**/*.spec.ts',
   fullyParallel: true,
   reporter: 'list',
   use: {

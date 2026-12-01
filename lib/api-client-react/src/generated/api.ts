@@ -26,6 +26,7 @@ import type {
 
 import type {
   AccountRegistrationInput,
+  ActivityEntry,
   AddStoreMemberInput,
   AuthSession,
   CompletePasswordResetInput,
@@ -36,6 +37,7 @@ import type {
   DeliveryDecisionInput,
   DeliveryInput,
   EmptyInput,
+  GetPurchaseOrderHistoryExportParams,
   GetStockTransferOptionsParams,
   HealthStatus,
   LegacyAccountCredentialsInput,
@@ -60,6 +62,8 @@ import type {
   ProductInput,
   ProductUpdate,
   PurchaseOrder,
+  PurchaseOrderHistoryEntry,
+  PurchaseOrderHistoryExportEntry,
   PurchaseOrderInput,
   PurchaseOrderUpdateInput,
   ReceiptInput,
@@ -67,6 +71,7 @@ import type {
   SecurityEvent,
   StockAdjustmentInput,
   StockBatch,
+  StockBatchExpiryInput,
   StockCount,
   StockCountInput,
   StockCountSubmission,
@@ -2584,6 +2589,80 @@ export const useUpdateProduct = <TError = ErrorType<unknown>,
       return useMutation(getUpdateProductMutationOptions(options), queryClient);
     }
 
+export const getDeleteProductUrl = (productId: number,) => {
+
+
+
+
+  return `/api/products/${productId}`
+}
+
+/**
+ * @summary Delete a product with no stock or transaction history
+ */
+export const deleteProduct = async (productId: number, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getDeleteProductUrl(productId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteProductMutationKey = () => ['deleteProduct'] as const;
+
+export const getDeleteProductMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteProduct>>, TError,DeleteProductMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteProduct>>, TError,DeleteProductMutationVariables, TContext> => {
+
+const mutationKey = getDeleteProductMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteProduct>>, DeleteProductMutationVariables> = (props) => {
+          const {productId} = props ?? {};
+
+          return  deleteProduct(productId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteProductMutationResult = NonNullable<Awaited<ReturnType<typeof deleteProduct>>>
+
+    export type DeleteProductMutationError = ErrorType<void>
+    export type DeleteProductMutationVariables = {productId: number}
+
+    /**
+ * @summary Delete a product with no stock or transaction history
+ */
+export const useDeleteProduct = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteProduct>>, TError,DeleteProductMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteProduct>>,
+        TError,
+        DeleteProductMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteProductMutationOptions(options), queryClient);
+    }
+
 export const getListProductCategoriesUrl = () => {
 
 
@@ -3978,6 +4057,95 @@ export function useListStockBatches<TData = Awaited<ReturnType<typeof listStockB
 
 
 
+export const getUpdateStockBatchExpiryUrl = (batchId: number,) => {
+
+
+
+
+  return `/api/inventory/batches/${batchId}/expiry`
+}
+
+/**
+ * @summary Set or correct a stock batch expiry date
+ */
+export const updateStockBatchExpiry = async (batchId: number,
+    stockBatchExpiryInput: StockBatchExpiryInput, options?: Parameters<typeof customFetch>[1]): Promise<StockBatch> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<StockBatch>(getUpdateStockBatchExpiryUrl(batchId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(stockBatchExpiryInput)
+  }
+);}
+
+
+
+
+
+export const getUpdateStockBatchExpiryMutationKey = () => ['updateStockBatchExpiry'] as const;
+
+export const getUpdateStockBatchExpiryMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateStockBatchExpiry>>, TError,UpdateStockBatchExpiryMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateStockBatchExpiry>>, TError,UpdateStockBatchExpiryMutationVariables, TContext> => {
+
+const mutationKey = getUpdateStockBatchExpiryMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateStockBatchExpiry>>, UpdateStockBatchExpiryMutationVariables> = (props) => {
+          const {batchId,data} = props ?? {};
+
+          return  updateStockBatchExpiry(batchId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateStockBatchExpiryMutationResult = NonNullable<Awaited<ReturnType<typeof updateStockBatchExpiry>>>
+    export type UpdateStockBatchExpiryMutationBody = BodyType<StockBatchExpiryInput>
+    export type UpdateStockBatchExpiryMutationError = ErrorType<unknown>
+    export type UpdateStockBatchExpiryMutationVariables = {batchId: number;data: BodyType<StockBatchExpiryInput>}
+
+    /**
+ * @summary Set or correct a stock batch expiry date
+ */
+export const useUpdateStockBatchExpiry = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateStockBatchExpiry>>, TError,UpdateStockBatchExpiryMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof updateStockBatchExpiry>>,
+        TError,
+        UpdateStockBatchExpiryMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateStockBatchExpiryMutationOptions(options), queryClient);
+    }
+
 export const getCreateStockAdjustmentUrl = () => {
 
 
@@ -4345,7 +4513,7 @@ export const getUpdatePurchaseOrderDraftUrl = (orderId: number,) => {
 }
 
 /**
- * @summary Edit a purchase-order draft
+ * @summary Edit a draft or pending purchase-order request
  */
 export const updatePurchaseOrderDraft = async (orderId: number,
     purchaseOrderUpdateInput: PurchaseOrderUpdateInput, options?: Parameters<typeof customFetch>[1]): Promise<PurchaseOrder> => {
@@ -4412,7 +4580,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpdatePurchaseOrderDraftMutationVariables = {orderId: number;data: BodyType<PurchaseOrderUpdateInput>}
 
     /**
- * @summary Edit a purchase-order draft
+ * @summary Edit a draft or pending purchase-order request
  */
 export const useUpdatePurchaseOrderDraft = <TError = ErrorType<unknown>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updatePurchaseOrderDraft>>, TError,UpdatePurchaseOrderDraftMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
@@ -4582,7 +4750,8 @@ export const getDecidePurchaseOrderUrl = (orderId: number,) => {
 }
 
 /**
- * @summary Approve or reject a legacy purchase request
+ * Rejections require a non-whitespace note; approvals may omit the note.
+ * @summary Approve or reject a purchase request
  */
 export const decidePurchaseOrder = async (orderId: number,
     orderDecisionInput: OrderDecisionInput, options?: Parameters<typeof customFetch>[1]): Promise<PurchaseOrder> => {
@@ -4616,7 +4785,7 @@ return customFetch<PurchaseOrder>(getDecidePurchaseOrderUrl(orderId),
 
 export const getDecidePurchaseOrderMutationKey = () => ['decidePurchaseOrder'] as const;
 
-export const getDecidePurchaseOrderMutationOptions = <TError = ErrorType<unknown>,
+export const getDecidePurchaseOrderMutationOptions = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof decidePurchaseOrder>>, TError,DecidePurchaseOrderMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof decidePurchaseOrder>>, TError,DecidePurchaseOrderMutationVariables, TContext> => {
 
@@ -4645,13 +4814,13 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type DecidePurchaseOrderMutationResult = NonNullable<Awaited<ReturnType<typeof decidePurchaseOrder>>>
     export type DecidePurchaseOrderMutationBody = BodyType<OrderDecisionInput>
-    export type DecidePurchaseOrderMutationError = ErrorType<unknown>
+    export type DecidePurchaseOrderMutationError = ErrorType<void>
     export type DecidePurchaseOrderMutationVariables = {orderId: number;data: BodyType<OrderDecisionInput>}
 
     /**
- * @summary Approve or reject a legacy purchase request
+ * @summary Approve or reject a purchase request
  */
-export const useDecidePurchaseOrder = <TError = ErrorType<unknown>,
+export const useDecidePurchaseOrder = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof decidePurchaseOrder>>, TError,DecidePurchaseOrderMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof decidePurchaseOrder>>,
@@ -4750,6 +4919,215 @@ export const useReceivePurchaseOrder = <TError = ErrorType<unknown>,
       > => {
       return useMutation(getReceivePurchaseOrderMutationOptions(options), queryClient);
     }
+
+export const getGetPurchaseOrderHistoryUrl = (orderId: number,) => {
+
+
+
+
+  return `/api/purchase-orders/${orderId}/history`
+}
+
+/**
+ * @summary Get an outlet purchase order's change and decision history
+ */
+export const getPurchaseOrderHistory = async (orderId: number, options?: Parameters<typeof customFetch>[1]): Promise<PurchaseOrderHistoryEntry[]> => {
+
+  return customFetch<PurchaseOrderHistoryEntry[]>(getGetPurchaseOrderHistoryUrl(orderId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPurchaseOrderHistoryQueryKey = (orderId: number,) => {
+    return [
+    `/api/purchase-orders/${orderId}/history`
+    ] as const;
+    }
+
+
+export const getGetPurchaseOrderHistoryQueryOptions = <TData = Awaited<ReturnType<typeof getPurchaseOrderHistory>>, TError = ErrorType<unknown>>(orderId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPurchaseOrderHistory>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPurchaseOrderHistoryQueryKey(orderId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPurchaseOrderHistory>>> = ({ signal }) => getPurchaseOrderHistory(orderId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: orderId !== null && orderId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPurchaseOrderHistory>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetPurchaseOrderHistoryQueryResult = NonNullable<Awaited<ReturnType<typeof getPurchaseOrderHistory>>>
+export type GetPurchaseOrderHistoryQueryError = ErrorType<unknown>
+
+
+export function useGetPurchaseOrderHistory<TData = Awaited<ReturnType<typeof getPurchaseOrderHistory>>, TError = ErrorType<unknown>>(
+ orderId: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPurchaseOrderHistory>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPurchaseOrderHistory>>,
+          TError,
+          Awaited<ReturnType<typeof getPurchaseOrderHistory>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetPurchaseOrderHistory<TData = Awaited<ReturnType<typeof getPurchaseOrderHistory>>, TError = ErrorType<unknown>>(
+ orderId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPurchaseOrderHistory>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPurchaseOrderHistory>>,
+          TError,
+          Awaited<ReturnType<typeof getPurchaseOrderHistory>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetPurchaseOrderHistory<TData = Awaited<ReturnType<typeof getPurchaseOrderHistory>>, TError = ErrorType<unknown>>(
+ orderId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPurchaseOrderHistory>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get an outlet purchase order's change and decision history
+ */
+
+export function useGetPurchaseOrderHistory<TData = Awaited<ReturnType<typeof getPurchaseOrderHistory>>, TError = ErrorType<unknown>>(
+ orderId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPurchaseOrderHistory>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetPurchaseOrderHistoryQueryOptions(orderId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetPurchaseOrderHistoryExportUrl = (params?: GetPurchaseOrderHistoryExportParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/purchase-orders/history/export?${stringifiedParams}` : `/api/purchase-orders/history/export`
+}
+
+/**
+ * @summary Get purchase-order history for export from the selected outlet
+ */
+export const getPurchaseOrderHistoryExport = async (params?: GetPurchaseOrderHistoryExportParams, options?: Parameters<typeof customFetch>[1]): Promise<PurchaseOrderHistoryExportEntry[]> => {
+
+  return customFetch<PurchaseOrderHistoryExportEntry[]>(getGetPurchaseOrderHistoryExportUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPurchaseOrderHistoryExportQueryKey = (params?: GetPurchaseOrderHistoryExportParams,) => {
+    return [
+    `/api/purchase-orders/history/export`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetPurchaseOrderHistoryExportQueryOptions = <TData = Awaited<ReturnType<typeof getPurchaseOrderHistoryExport>>, TError = ErrorType<unknown>>(params?: GetPurchaseOrderHistoryExportParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPurchaseOrderHistoryExport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPurchaseOrderHistoryExportQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPurchaseOrderHistoryExport>>> = ({ signal }) => getPurchaseOrderHistoryExport(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPurchaseOrderHistoryExport>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetPurchaseOrderHistoryExportQueryResult = NonNullable<Awaited<ReturnType<typeof getPurchaseOrderHistoryExport>>>
+export type GetPurchaseOrderHistoryExportQueryError = ErrorType<unknown>
+
+
+export function useGetPurchaseOrderHistoryExport<TData = Awaited<ReturnType<typeof getPurchaseOrderHistoryExport>>, TError = ErrorType<unknown>>(
+ params: undefined |  GetPurchaseOrderHistoryExportParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPurchaseOrderHistoryExport>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPurchaseOrderHistoryExport>>,
+          TError,
+          Awaited<ReturnType<typeof getPurchaseOrderHistoryExport>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetPurchaseOrderHistoryExport<TData = Awaited<ReturnType<typeof getPurchaseOrderHistoryExport>>, TError = ErrorType<unknown>>(
+ params?: GetPurchaseOrderHistoryExportParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPurchaseOrderHistoryExport>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPurchaseOrderHistoryExport>>,
+          TError,
+          Awaited<ReturnType<typeof getPurchaseOrderHistoryExport>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetPurchaseOrderHistoryExport<TData = Awaited<ReturnType<typeof getPurchaseOrderHistoryExport>>, TError = ErrorType<unknown>>(
+ params?: GetPurchaseOrderHistoryExportParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPurchaseOrderHistoryExport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get purchase-order history for export from the selected outlet
+ */
+
+export function useGetPurchaseOrderHistoryExport<TData = Awaited<ReturnType<typeof getPurchaseOrderHistoryExport>>, TError = ErrorType<unknown>>(
+ params?: GetPurchaseOrderHistoryExportParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPurchaseOrderHistoryExport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetPurchaseOrderHistoryExportQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getListDeliveriesUrl = () => {
 
@@ -5694,6 +6072,107 @@ export function useListStockMovements<TData = Awaited<ReturnType<typeof listStoc
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getListStockMovementsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getListActivityUrl = () => {
+
+
+
+
+  return `/api/activity`
+}
+
+/**
+ * @summary List the selected outlet's activity timeline
+ */
+export const listActivity = async ( options?: Parameters<typeof customFetch>[1]): Promise<ActivityEntry[]> => {
+
+  return customFetch<ActivityEntry[]>(getListActivityUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListActivityQueryKey = () => {
+    return [
+    `/api/activity`
+    ] as const;
+    }
+
+
+export const getListActivityQueryOptions = <TData = Awaited<ReturnType<typeof listActivity>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listActivity>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListActivityQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listActivity>>> = ({ signal }) => listActivity({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listActivity>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListActivityQueryResult = NonNullable<Awaited<ReturnType<typeof listActivity>>>
+export type ListActivityQueryError = ErrorType<unknown>
+
+
+export function useListActivity<TData = Awaited<ReturnType<typeof listActivity>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listActivity>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listActivity>>,
+          TError,
+          Awaited<ReturnType<typeof listActivity>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListActivity<TData = Awaited<ReturnType<typeof listActivity>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listActivity>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listActivity>>,
+          TError,
+          Awaited<ReturnType<typeof listActivity>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListActivity<TData = Awaited<ReturnType<typeof listActivity>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listActivity>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List the selected outlet's activity timeline
+ */
+
+export function useListActivity<TData = Awaited<ReturnType<typeof listActivity>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listActivity>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListActivityQueryOptions(options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

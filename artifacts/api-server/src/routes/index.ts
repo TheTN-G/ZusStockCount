@@ -3,6 +3,7 @@ import type { StoreAuthResolver } from "../middlewares/storeUser";
 import healthRouter from "./health";
 import currentUserRouter from "./currentUser";
 import dashboardRouter from "./dashboard";
+import activityRouter from "./activity";
 import productsRouter from "./products";
 import inventoryRouter from "./inventory";
 import ordersRouter from "./orders";
@@ -33,6 +34,7 @@ export function createApiRouter(resolveAuth?: StoreAuthResolver): IRouter {
   router.use(storeroomsRouter);
   router.use(workspacesRouter);
   router.use(dashboardRouter);
+  router.use(activityRouter);
   router.use(productsRouter);
   router.use(catalogueRouter);
   router.use(suppliersRouter);

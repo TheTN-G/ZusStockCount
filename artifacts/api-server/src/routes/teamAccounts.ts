@@ -4,6 +4,7 @@ import { Router, type IRouter } from "express";
 import { CreateStoreAccountBody } from "@workspace/api-zod";
 import {
   db,
+  securityEventsTable,
   storeUsersTable,
   storeroomMembershipsTable,
 } from "@workspace/db";
@@ -80,6 +81,17 @@ router.post(
           userId,
           role: body.data.role,
           permissions: access,
+        });
+        await tx.insert(securityEventsTable).values({
+          storeroomId: req.storeroomId!,
+          actorUserId: req.storeUser!.id,
+          targetUserId: userId,
+          actorName: req.storeUser!.name,
+          targetName: user.name,
+          eventType: "teammate_created",
+          changedSections: [
+            { section: "role", previousAccess: "", newAccess: body.data.role },
+          ],
         });
         return user;
       });

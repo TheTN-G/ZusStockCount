@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, like, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, like, lt, sql } from "drizzle-orm";
 import { Router, type IRouter } from "express";
 import {
   CreatePurchaseOrderBody,
@@ -14,6 +14,10 @@ import {
   IssuePurchaseOrderResponse,
   CancelPurchaseOrderParams,
   CancelPurchaseOrderResponse,
+  GetPurchaseOrderHistoryParams,
+  GetPurchaseOrderHistoryResponse,
+  GetPurchaseOrderHistoryExportResponse,
+  GetPurchaseOrderHistoryExportQueryParams,
   ListPurchaseOrdersQueryParams,
   ListPurchaseOrdersResponse,
   ReceivePurchaseOrderBody,
@@ -23,6 +27,7 @@ import {
 import {
   db,
   productsTable,
+  purchaseOrderEventsTable,
   purchaseOrderLinesTable,
   purchaseOrdersTable,
   storeroomsTable,
@@ -126,6 +131,20 @@ async function buildOrderLines(
   return values;
 }
 
+async function recordOrderEvent(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  event: {
+    storeroomId: number;
+    orderId: number;
+    actor: string;
+    action: string;
+    status: string;
+    note?: string | null;
+  },
+) {
+  await tx.insert(purchaseOrderEventsTable).values(event);
+}
+
 async function getOrder(orderId: number, storeroomId: number) {
   const [order] = await db
     .select({
@@ -172,6 +191,98 @@ async function getOrder(orderId: number, storeroomId: number) {
     .where(eq(purchaseOrderLinesTable.orderId, orderId));
   return { ...order, lines };
 }
+
+router.get("/purchase-orders/history/export", async (req, res): Promise<void> => {
+  const parsed = GetPurchaseOrderHistoryExportQueryParams.safeParse(req.query);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.message });
+    return;
+  }
+  const { startDate, endDate, status } = parsed.data;
+  const isValidDateOnly = (value: string) => {
+    const date = new Date(`${value}T00:00:00.000Z`);
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+  };
+  if ((startDate && !isValidDateOnly(startDate)) || (endDate && !isValidDateOnly(endDate))) {
+    res.status(400).json({ error: "Dates must be valid calendar dates in YYYY-MM-DD format." });
+    return;
+  }
+  if (startDate && endDate && startDate > endDate) {
+    res.status(400).json({ error: "Start date must be on or before end date." });
+    return;
+  }
+  const filters = [eq(purchaseOrderEventsTable.storeroomId, req.storeroomId!)];
+  if (startDate) {
+    filters.push(gte(purchaseOrderEventsTable.createdAt, new Date(`${startDate}T00:00:00.000Z`)));
+  }
+  if (endDate) {
+    const endExclusive = new Date(`${endDate}T00:00:00.000Z`);
+    endExclusive.setUTCDate(endExclusive.getUTCDate() + 1);
+    filters.push(lt(purchaseOrderEventsTable.createdAt, endExclusive));
+  }
+  if (status) filters.push(eq(purchaseOrderEventsTable.status, status));
+  const history = await db
+    .select({
+      orderId: purchaseOrdersTable.id,
+      orderNumber: purchaseOrdersTable.orderNumber,
+      actor: purchaseOrderEventsTable.actor,
+      action: purchaseOrderEventsTable.action,
+      status: purchaseOrderEventsTable.status,
+      note: purchaseOrderEventsTable.note,
+      createdAt: purchaseOrderEventsTable.createdAt,
+    })
+    .from(purchaseOrderEventsTable)
+    .innerJoin(
+      purchaseOrdersTable,
+      and(
+        eq(purchaseOrdersTable.id, purchaseOrderEventsTable.orderId),
+        eq(purchaseOrdersTable.storeroomId, req.storeroomId!),
+      ),
+    )
+    .where(and(...filters))
+    .orderBy(purchaseOrderEventsTable.createdAt, purchaseOrderEventsTable.id);
+
+  res.json(GetPurchaseOrderHistoryExportResponse.parse(history));
+});
+
+router.get(
+  "/purchase-orders/:orderId/history",
+  async (req, res): Promise<void> => {
+    const params = GetPurchaseOrderHistoryParams.safeParse(req.params);
+    if (!params.success) {
+      res.status(400).json({ error: params.error.message });
+      return;
+    }
+    const [order] = await db
+      .select({ id: purchaseOrdersTable.id })
+      .from(purchaseOrdersTable)
+      .where(and(
+        eq(purchaseOrdersTable.id, params.data.orderId),
+        eq(purchaseOrdersTable.storeroomId, req.storeroomId!),
+      ))
+      .limit(1);
+    if (!order) {
+      res.status(404).json({ error: "Purchase order not found." });
+      return;
+    }
+    const history = await db
+      .select({
+        id: purchaseOrderEventsTable.id,
+        actor: purchaseOrderEventsTable.actor,
+        action: purchaseOrderEventsTable.action,
+        status: purchaseOrderEventsTable.status,
+        note: purchaseOrderEventsTable.note,
+        createdAt: purchaseOrderEventsTable.createdAt,
+      })
+      .from(purchaseOrderEventsTable)
+      .where(and(
+        eq(purchaseOrderEventsTable.orderId, order.id),
+        eq(purchaseOrderEventsTable.storeroomId, req.storeroomId!),
+      ))
+      .orderBy(purchaseOrderEventsTable.createdAt, purchaseOrderEventsTable.id);
+    res.json(GetPurchaseOrderHistoryResponse.parse(history));
+  },
+);
 
 router.get("/purchase-orders", async (req, res): Promise<void> => {
   const parsed = ListPurchaseOrdersQueryParams.safeParse(req.query);
@@ -287,6 +398,13 @@ router.post(
           parsed.data.lines,
         );
         await tx.insert(purchaseOrderLinesTable).values(lines);
+        await recordOrderEvent(tx, {
+          storeroomId: req.storeroomId!,
+          orderId: order.id,
+          actor: req.storeUser!.name,
+          action: "Order draft created",
+          status: "draft",
+        });
         return order;
       });
       const order = await getOrder(created.id, req.storeroomId!);
@@ -382,6 +500,13 @@ router.post(
           group.lines,
         );
         await tx.insert(purchaseOrderLinesTable).values(lines);
+        await recordOrderEvent(tx, {
+          storeroomId: req.storeroomId!,
+          orderId: order.id,
+          actor: req.storeUser!.name,
+          action: "Low-stock draft created",
+          status: "draft",
+        });
         ids.push(order.id);
       }
       return ids;
@@ -417,10 +542,12 @@ router.patch(
           ))
           .for("update");
         if (!order) throw new ApiError(404, "Purchase order not found.");
-        if (order.status !== "draft") {
-          throw new ApiError(409, "Only draft purchase orders can be edited.");
+        const isManager = ["owner", "admin", "supervisor"].includes(
+          req.storeMembership?.role ?? req.storeUser!.role,
+        );
+        if (order.status !== "draft" && !(order.status === "pending" && isManager)) {
+          throw new ApiError(409, "Only a draft or pending request can be edited.");
         }
-        const isManager = ["owner", "admin", "supervisor"].includes(req.storeUser!.role);
         if (!isManager && order.requestedBy !== req.storeUser!.name) {
           throw new ApiError(403, "Only the draft creator or an outlet manager can edit this order.");
         }
@@ -437,8 +564,14 @@ router.patch(
             .limit(1);
           if (!supplier) throw new ApiError(400, "Choose an active supplier from this outlet.");
         }
-        await tx
-          .delete(purchaseOrderLinesTable)
+        const previousLines = await tx
+          .select({
+            productId: purchaseOrderLinesTable.productId,
+            quantity: purchaseOrderLinesTable.quantity,
+            unit: purchaseOrderLinesTable.unit,
+            conversionFactor: purchaseOrderLinesTable.conversionFactor,
+          })
+          .from(purchaseOrderLinesTable)
           .where(eq(purchaseOrderLinesTable.orderId, order.id));
         const lines = await buildOrderLines(
           tx,
@@ -446,6 +579,52 @@ router.patch(
           order.id,
           body.data.lines,
         );
+        const previousByProduct = new Map(
+          previousLines.map((line) => [line.productId, line]),
+        );
+        const nextByProduct = new Map(
+          lines.map((line) => [line.productId, line]),
+        );
+        const changedFields: string[] = [];
+        if (
+          previousLines.length !== lines.length ||
+          previousLines.some((line) => !nextByProduct.has(line.productId))
+        ) {
+          changedFields.push("products");
+        }
+        if (
+          previousLines.some((line) => {
+            const nextLine = nextByProduct.get(line.productId);
+            return nextLine && line.quantity !== nextLine.quantity;
+          })
+        ) {
+          changedFields.push("quantities");
+        }
+        if (
+          previousLines.some((line) => {
+            const nextLine = nextByProduct.get(line.productId);
+            return nextLine &&
+              (line.unit !== nextLine.unit ||
+                line.conversionFactor !== nextLine.conversionFactor);
+          })
+        ) {
+          changedFields.push("units");
+        }
+        if (order.supplierId !== body.data.supplierId) {
+          changedFields.push("supplier");
+        }
+        if (
+          dateOnly(order.expectedDeliveryDate) !==
+          dateOnly(body.data.expectedDeliveryDate)
+        ) {
+          changedFields.push("expected delivery date");
+        }
+        if (order.note !== body.data.note) {
+          changedFields.push("note");
+        }
+        await tx
+          .delete(purchaseOrderLinesTable)
+          .where(eq(purchaseOrderLinesTable.orderId, order.id));
         await tx.insert(purchaseOrderLinesTable).values(lines);
         await tx
           .update(purchaseOrdersTable)
@@ -456,6 +635,13 @@ router.patch(
             updatedAt: new Date(),
           })
           .where(eq(purchaseOrdersTable.id, order.id));
+        await recordOrderEvent(tx, {
+          storeroomId: req.storeroomId!,
+          orderId: order.id,
+          actor: req.storeUser!.name,
+          action: `${order.status === "pending" ? "Request" : "Draft"} updated: ${changedFields.length ? changedFields.join(", ") : "no detail changes"}`,
+          status: order.status,
+        });
       });
       const updated = await getOrder(params.data.orderId, req.storeroomId!);
       res.json(UpdatePurchaseOrderDraftResponse.parse(updated));
@@ -518,6 +704,13 @@ router.post(
             updatedAt: new Date(),
           })
           .where(eq(purchaseOrdersTable.id, order.id));
+        await recordOrderEvent(tx, {
+          storeroomId: req.storeroomId!,
+          orderId: order.id,
+          actor: req.storeUser!.name,
+          action: "Order issued",
+          status: "issued",
+        });
       });
       const order = await getOrder(params.data.orderId, req.storeroomId!);
       res.json(IssuePurchaseOrderResponse.parse(order));
@@ -540,15 +733,27 @@ router.post(
       res.status(400).json({ error: params.error.message });
       return;
     }
-    const [updated] = await db
-      .update(purchaseOrdersTable)
-      .set({ status: "cancelled", updatedAt: new Date() })
-      .where(and(
-        eq(purchaseOrdersTable.id, params.data.orderId),
-        eq(purchaseOrdersTable.storeroomId, req.storeroomId!),
-        inArray(purchaseOrdersTable.status, ["draft", "issued", "partially_received", "approved"]),
-      ))
-      .returning({ id: purchaseOrdersTable.id });
+    const updated = await db.transaction(async (tx) => {
+      const [order] = await tx
+        .update(purchaseOrdersTable)
+        .set({ status: "cancelled", updatedAt: new Date() })
+        .where(and(
+          eq(purchaseOrdersTable.id, params.data.orderId),
+          eq(purchaseOrdersTable.storeroomId, req.storeroomId!),
+          inArray(purchaseOrdersTable.status, ["draft", "issued", "partially_received", "approved"]),
+        ))
+        .returning({ id: purchaseOrdersTable.id });
+      if (order) {
+        await recordOrderEvent(tx, {
+          storeroomId: req.storeroomId!,
+          orderId: order.id,
+          actor: req.storeUser!.name,
+          action: "Order cancelled",
+          status: "cancelled",
+        });
+      }
+      return order;
+    });
     if (!updated) {
       res.status(409).json({ error: "This purchase order cannot be cancelled." });
       return;
@@ -572,6 +777,14 @@ router.post(
       res.status(400).json({ error: body.error.message });
       return;
     }
+    if (!["owner", "admin", "supervisor"].includes(req.storeMembership?.role ?? "")) {
+      res.status(403).json({ error: "Only an owner or manager can approve purchase orders." });
+      return;
+    }
+    if (body.data.decision === "rejected" && !body.data.note?.trim()) {
+      res.status(400).json({ error: "A reason is required to reject a purchase request." });
+      return;
+    }
     const [order] = await db
       .select()
       .from(purchaseOrdersTable)
@@ -589,6 +802,16 @@ router.post(
     if (order.status !== "pending") {
       res.status(409).json({ error: "Only pending requests can be reviewed." });
       return;
+    }
+    if (body.data.decision === "approved") {
+      const lines = await db
+        .select({ id: purchaseOrderLinesTable.id })
+        .from(purchaseOrderLinesTable)
+        .where(eq(purchaseOrderLinesTable.orderId, order.id));
+      if (!order.supplierId || lines.length === 0) {
+        res.status(400).json({ error: "Add a supplier and at least one product before approving this purchase order." });
+        return;
+      }
     }
     try {
       await db.transaction(async (tx) => {
@@ -617,10 +840,20 @@ router.post(
                 ? new Date()
                 : lockedOrder.issuedAt,
             reviewedBy: req.storeUser!.name,
-            note: body.data.note ?? lockedOrder.note,
             updatedAt: new Date(),
           })
           .where(eq(purchaseOrdersTable.id, lockedOrder.id));
+        await recordOrderEvent(tx, {
+          storeroomId: req.storeroomId!,
+          orderId: lockedOrder.id,
+          actor: req.storeUser!.name,
+          action:
+            body.data.decision === "approved"
+              ? "Request approved"
+              : "Request rejected",
+          status: body.data.decision,
+          note: body.data.note?.trim() || null,
+        });
       });
     } catch (error) {
       if (error instanceof ApiError) {
@@ -720,6 +953,13 @@ router.post(
             updatedAt: new Date(),
           })
           .where(eq(purchaseOrdersTable.id, order.id));
+        await recordOrderEvent(tx, {
+          storeroomId: req.storeroomId!,
+          orderId: order.id,
+          actor: req.storeUser!.name,
+          action: complete ? "Order fully received" : "Order partially received",
+          status: complete ? "received" : "partially_received",
+        });
       });
     } catch (error) {
       if (error instanceof ApiError) {

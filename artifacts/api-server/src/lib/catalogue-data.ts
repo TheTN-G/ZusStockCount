@@ -11,28 +11,42 @@ import {
 
 type Transaction = NodePgTransaction<any, any>;
 
-export const defaultProductCategories = [
-  { key: "food", name: "Food" },
-  { key: "drink", name: "Drink" },
-  { key: "consumable", name: "Consumables" },
-  { key: "cleaning", name: "Cleaning" },
-  { key: "packaging", name: "Packaging" },
-] as const;
-
-export async function ensureDefaultProductCategories(
+export async function removeUnusedDefaultProductCategories(
   tx: Transaction,
   storeroomId: number,
 ): Promise<void> {
-  await tx
-    .insert(productCategoriesTable)
-    .values(
-      defaultProductCategories.map((category) => ({
-        storeroomId,
-        ...category,
-        isDefault: true,
-      })),
-    )
-    .onConflictDoNothing();
+  const defaults = await tx
+    .select({ id: productCategoriesTable.id, key: productCategoriesTable.key })
+    .from(productCategoriesTable)
+    .where(and(
+      eq(productCategoriesTable.storeroomId, storeroomId),
+      eq(productCategoriesTable.isDefault, true),
+    ));
+  if (!defaults.length) return;
+
+  const keys = defaults.map((category) => category.key);
+  const usedCategories = await tx
+    .select({ key: productsTable.category })
+    .from(productsTable)
+    .where(and(
+      eq(productsTable.storeroomId, storeroomId),
+      inArray(productsTable.category, keys),
+    ));
+  const usedKeys = new Set(usedCategories.map((category) => category.key));
+  const usedIds = defaults.filter((category) => usedKeys.has(category.key)).map(({ id }) => id);
+  const unusedIds = defaults.filter((category) => !usedKeys.has(category.key)).map(({ id }) => id);
+
+  if (usedIds.length) {
+    await tx
+      .update(productCategoriesTable)
+      .set({ isDefault: false })
+      .where(inArray(productCategoriesTable.id, usedIds));
+  }
+  if (unusedIds.length) {
+    await tx
+      .delete(productCategoriesTable)
+      .where(inArray(productCategoriesTable.id, unusedIds));
+  }
 }
 
 export async function ensureDefaultStockSection(
@@ -124,7 +138,6 @@ export async function ensureOutletInventorySetup(
   storeroomId: number,
 ): Promise<void> {
   await db.transaction(async (tx) => {
-    await ensureDefaultProductCategories(tx, storeroomId);
     await ensureDefaultStockSection(tx, storeroomId);
   });
 }

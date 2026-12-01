@@ -8,10 +8,29 @@ import {
   UpdateSupplierParams,
   UpdateSupplierResponse,
 } from "@workspace/api-zod";
-import { db, suppliersTable } from "@workspace/db";
+import { catalogueEventsTable, db, suppliersTable } from "@workspace/db";
 import { requireRoles } from "../middlewares/storeUser";
 
 const router: IRouter = Router();
+
+const supplierFieldLabels: Record<string, string> = {
+  name: "Name",
+  contactName: "Contact name",
+  phone: "Phone",
+  email: "Email",
+  notes: "Notes",
+  active: "Active status",
+};
+
+function changedFieldNames<T extends object>(
+  current: T,
+  changes: Partial<T>,
+  labels: Record<string, string>,
+) {
+  return Object.entries(changes)
+    .filter(([field, value]) => !Object.is(current[field as keyof T], value))
+    .map(([field]) => labels[field] ?? field);
+}
 
 router.get("/suppliers", async (req, res): Promise<void> => {
   const suppliers = await db
@@ -48,18 +67,30 @@ router.post(
       res.status(409).json({ error: "A supplier with this name already exists in this outlet." });
       return;
     }
-    const [supplier] = await db
-      .insert(suppliersTable)
-      .values({
-        ...body.data,
-        name,
-        contactName: body.data.contactName?.trim() || null,
-        phone: body.data.phone?.trim() || null,
-        email: body.data.email?.trim().toLowerCase() || null,
-        notes: body.data.notes?.trim() || null,
+    const supplier = await db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(suppliersTable)
+        .values({
+          ...body.data,
+          name,
+          contactName: body.data.contactName?.trim() || null,
+          phone: body.data.phone?.trim() || null,
+          email: body.data.email?.trim().toLowerCase() || null,
+          notes: body.data.notes?.trim() || null,
+          storeroomId: req.storeroomId!,
+        })
+        .returning();
+      await tx.insert(catalogueEventsTable).values({
         storeroomId: req.storeroomId!,
-      })
-      .returning();
+        actorName: req.storeUser!.name,
+        entityType: "supplier",
+        entityId: created.id,
+        entityName: created.name,
+        action: "created",
+        changedFields: changedFieldNames({}, body.data, supplierFieldLabels),
+      });
+      return created;
+    });
     res.status(201).json(CreateSupplierResponse.parse(supplier));
   },
 );
@@ -121,14 +152,53 @@ router.patch(
         return;
       }
     }
-    const [updated] = await db
-      .update(suppliersTable)
-      .set(changes)
-      .where(and(
-        eq(suppliersTable.id, params.data.supplierId),
-        eq(suppliersTable.storeroomId, req.storeroomId!),
-      ))
-      .returning();
+    const updated = await db.transaction(async (tx) => {
+      const [current] = await tx
+        .select()
+        .from(suppliersTable)
+        .where(and(
+          eq(suppliersTable.id, params.data.supplierId),
+          eq(suppliersTable.storeroomId, req.storeroomId!),
+        ))
+        .for("update")
+        .limit(1);
+      if (!current) return null;
+      const changedFields = changedFieldNames(
+        current,
+        changes,
+        supplierFieldLabels,
+      );
+      const [saved] = await tx
+        .update(suppliersTable)
+        .set(changes)
+        .where(and(
+          eq(suppliersTable.id, params.data.supplierId),
+          eq(suppliersTable.storeroomId, req.storeroomId!),
+        ))
+        .returning();
+      if (!saved) return null;
+      if (changedFields.length) {
+        await tx.insert(catalogueEventsTable).values({
+          storeroomId: req.storeroomId!,
+          actorName: req.storeUser!.name,
+          entityType: "supplier",
+          entityId: saved.id,
+          entityName: saved.name,
+          action:
+            changes.active === false && current.active
+              ? "archived"
+              : changes.active === true && !current.active
+                ? "restored"
+                : "updated",
+          changedFields,
+        });
+      }
+      return saved;
+    });
+    if (!updated) {
+      res.status(404).json({ error: "Supplier not found." });
+      return;
+    }
     res.json(UpdateSupplierResponse.parse(updated));
   },
 );

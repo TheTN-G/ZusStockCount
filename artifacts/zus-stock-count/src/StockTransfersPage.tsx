@@ -17,6 +17,7 @@ import {
 } from "@workspace/api-client-react";
 import { ArrowDownRight, ArrowLeftRight, ArrowUpRight, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
+import { SearchableSelect } from "./components/SearchableSelect";
 
 const managerRoles = ["owner", "admin", "supervisor"];
 const epsilon = 0.001;
@@ -249,7 +250,7 @@ export default function StockTransfersPage() {
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block text-xs font-bold">
                 Product in this outlet
-                <select
+                <SearchableSelect
                   required
                   className="field mt-1.5"
                   value={productId}
@@ -262,11 +263,11 @@ export default function StockTransfersPage() {
                       {product.name} · {product.stockOnHand} {product.unit}
                     </option>
                   ))}
-                </select>
+                </SearchableSelect>
               </label>
               <label className="block text-xs font-bold">
                 Destination outlet
-                <select
+                <SearchableSelect
                   required
                   className="field mt-1.5"
                   value={destinationOutletId}
@@ -282,7 +283,7 @@ export default function StockTransfersPage() {
                       {outlet.name}{outlet.id === activeOutletId ? " (same outlet)" : ""}
                     </option>
                   ))}
-                </select>
+                </SearchableSelect>
               </label>
             </div>
 
@@ -298,7 +299,7 @@ export default function StockTransfersPage() {
                 {!isSameOutlet && (
                   <label className="block text-xs font-bold">
                     Matching product at {options.destinationOutlet.name}
-                    <select
+                    <SearchableSelect
                       required
                       className="field mt-1.5"
                       value={destinationProduct?.id ?? ""}
@@ -314,7 +315,7 @@ export default function StockTransfersPage() {
                           {product.name} · {product.unit}
                         </option>
                       ))}
-                    </select>
+                    </SearchableSelect>
                     <span className="mt-1 block text-[10px] font-normal text-muted-foreground">
                       Only active products with the same unit and bundle size are listed.
                     </span>
@@ -329,7 +330,7 @@ export default function StockTransfersPage() {
                   <div className="grid gap-3 sm:grid-cols-2">
                     <label className="block text-xs font-bold">
                       From · {options.sourceOutlet.name}
-                      <select
+                      <SearchableSelect
                         required
                         className="field mt-1.5"
                         value={sourceSection?.id ?? ""}
@@ -340,14 +341,14 @@ export default function StockTransfersPage() {
                             {section.name} · {section.quantity} {options.sourceProduct.unit}
                           </option>
                         ))}
-                      </select>
+                      </SearchableSelect>
                       <span className="mt-1 block text-[10px] font-normal text-muted-foreground">
                         Available: {sourceQuantity} {options.sourceProduct.unit}
                       </span>
                     </label>
                     <label className="block text-xs font-bold">
                       To · {options.destinationOutlet.name}
-                      <select
+                      <SearchableSelect
                         required
                         className="field mt-1.5"
                         value={destinationSection?.id ?? ""}
@@ -358,7 +359,7 @@ export default function StockTransfersPage() {
                             {section.name} · {section.quantity} {destinationProduct.unit}
                           </option>
                         ))}
-                      </select>
+                      </SearchableSelect>
                       <span className="mt-1 block text-[10px] font-normal text-muted-foreground">
                         Currently stored: {destinationQuantity} {destinationProduct.unit}
                       </span>

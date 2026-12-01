@@ -27,6 +27,18 @@ export interface ProductUpdate {
   minStockUnit?: ProductUpdateMinStockUnit;
   /** @nullable */
   preferredSupplierId?: number | null;
+  trackExpiry?: boolean;
+  /**
+     * @minimum 0
+     * @maximum 3650
+     * @nullable
+     */
+  minDaysLeft?: number | null;
+  /**
+     * @minimum 0
+     * @maximum 365
+     */
+  warnDays?: number;
   active?: boolean;
   /**
      * @minimum -60
